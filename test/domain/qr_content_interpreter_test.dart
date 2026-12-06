@@ -61,4 +61,16 @@ void main() {
     expect(contact.fields['E-mail'], 'ana@example.com');
     expect(interpreter.interpret('arbitrary payload').kind, QrContentKind.text);
   });
+
+  test('recognizes MECARD contact fields', () {
+    final contact = interpreter.interpret(
+      'MECARD:N:Ana Silva;TEL:+5511999999999;EMAIL:ana@example.com;ORG:QR Ops;;',
+    );
+
+    expect(contact.kind, QrContentKind.vcard);
+    expect(contact.fields['Nome'], 'Ana Silva');
+    expect(contact.fields['Telefone'], '+5511999999999');
+    expect(contact.fields['E-mail'], 'ana@example.com');
+    expect(contact.fields['Organização'], 'QR Ops');
+  });
 }

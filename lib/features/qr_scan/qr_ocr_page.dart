@@ -14,6 +14,8 @@ import 'ocr_engine.dart';
 import 'ocr_pdf_engine.dart';
 import 'ocr_text_formatter.dart';
 
+const int maxOcrImageBytes = 20 * 1024 * 1024;
+
 class QrOcrPage extends StatefulWidget {
   const QrOcrPage({
     super.key,
@@ -60,6 +62,10 @@ class _QrOcrPageState extends State<QrOcrPage> {
         setState(() => _message = 'A imagem selecionada está vazia.');
         return;
       }
+      if (bytes.length > maxOcrImageBytes) {
+        setState(() => _message = 'A imagem excede o limite de 20 MB.');
+        return;
+      }
       setState(() {
         _imageBytes = bytes;
         _pdfBytes = null;
@@ -103,6 +109,10 @@ class _QrOcrPageState extends State<QrOcrPage> {
         return;
       }
       final isPdf = file.extension?.toLowerCase() == 'pdf';
+      if (!isPdf && bytes.length > maxOcrImageBytes) {
+        setState(() => _message = 'A imagem excede o limite de 20 MB.');
+        return;
+      }
       setState(() {
         _sourceFileName = file.name;
         _imageBytes = isPdf ? null : bytes;
@@ -134,6 +144,10 @@ class _QrOcrPageState extends State<QrOcrPage> {
     final bytes = _imageBytes;
     final pdfBytes = _pdfBytes;
     if (_busy || (bytes == null && pdfBytes == null)) return;
+    if (bytes != null && bytes.length > maxOcrImageBytes) {
+      setState(() => _message = 'A imagem excede o limite de 20 MB.');
+      return;
+    }
     setState(() {
       _busy = true;
       _message = 'Reconhecendo texto localmente…';

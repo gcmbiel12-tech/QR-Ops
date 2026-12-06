@@ -75,7 +75,6 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
           // Authentication is optional; local storage must remain available.
         }
       }
-      await _pruneHistory(repository);
       if (!mounted) return;
       _authSubscription?.cancel();
       _authSubscription = authGateway?.authStateChanges.listen((user) {
@@ -96,6 +95,7 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
         _syncService = syncService;
         _startupFailed = false;
       });
+      unawaited(_pruneHistory(repository));
       final currentUser = authGateway?.currentUser;
       if (currentUser != null) unawaited(_trySync(currentUser.id));
     } on Object {

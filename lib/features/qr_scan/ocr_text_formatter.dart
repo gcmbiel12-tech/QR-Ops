@@ -27,9 +27,49 @@ String formatRecognizedOcrText(String text) {
     if (line.length > 90 || line.contains(RegExp(r'[.!?]$'))) return false;
     final letters = line.replaceAll(RegExp(r'[^A-Za-z\u00C0-\u024F]'), '');
     if (letters.length < 3) return false;
+    final words = line.split(RegExp(r'\s+'));
+    final significantWords = words
+        .map(
+          (word) => word.replaceAll(
+            RegExp(r'^[^A-Za-zÀ-ÿ]+|[^A-Za-zÀ-ÿ]+$'),
+            '',
+          ),
+        )
+        .where(
+          (word) =>
+              word.length > 1 &&
+              !const {
+                'a',
+                'as',
+                'o',
+                'os',
+                'de',
+                'da',
+                'das',
+                'do',
+                'dos',
+                'e',
+                'em',
+                'no',
+                'na',
+                'nos',
+                'nas',
+                'para',
+                'por',
+                'com',
+              }.contains(word.toLowerCase()),
+        )
+        .toList();
+    final titleWords = significantWords.where((word) =>
+        word[0] == word[0].toUpperCase() &&
+        word.substring(1) == word.substring(1).toLowerCase()).length;
+
     return line.endsWith(':') ||
         (letters == letters.toUpperCase() &&
-            RegExp(r'[A-Z]').hasMatch(letters));
+            RegExp(r'[A-Z]').hasMatch(letters)) ||
+        (words.length <= 8 &&
+            titleWords >= 2 &&
+            titleWords / significantWords.length >= 0.7);
   }
 
   void flushParagraph() {

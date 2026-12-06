@@ -43,6 +43,23 @@ void main() {
       );
     });
 
+    test('recognizes title-case headings without splitting sentences', () {
+      final result = formatRecognizedOcrText(
+        'Plano de Ação\n'
+        'João e seu filho Diego saíram para pescar.\n'
+        'Etapas do Projeto\n'
+        'A equipe iniciou o trabalho.',
+      );
+
+      expect(
+        result,
+        'Plano de Ação\n\n'
+        'João e seu filho Diego saíram para pescar.\n\n'
+        'Etapas do Projeto\n\n'
+        'A equipe iniciou o trabalho.',
+      );
+    });
+
     test('preserves table-like rows and PDF page markers', () {
       final result = formatRecognizedOcrText(
         '--- Página 1 ---\n'

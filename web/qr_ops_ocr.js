@@ -29,6 +29,9 @@
   function createOcrVariants(image) {
     const sourceWidth = image.naturalWidth || image.width;
     const sourceHeight = image.naturalHeight || image.height;
+    if (!sourceWidth || !sourceHeight || sourceWidth * sourceHeight > 40000000) {
+      throw new Error('A resolução da imagem excede o limite de processamento.');
+    }
     const maxDimension = Math.max(sourceWidth, sourceHeight);
     const scale = Math.min(2, 2600 / maxDimension);
     const width = Math.max(1, Math.round(sourceWidth * scale));
@@ -139,11 +142,30 @@
     }
     adaptiveContext.putImageData(adaptiveData, 0, 0);
 
+    // Some documents use light text on a dark background. Tesseract generally
+    // performs better with dark text on a light background, so test an
+    // inverted adaptive copy without replacing the original variants.
+    const invertedAdaptive = document.createElement('canvas');
+    invertedAdaptive.width = width;
+    invertedAdaptive.height = height;
+    const invertedContext = invertedAdaptive.getContext('2d', { willReadFrequently: true });
+    const invertedData = invertedContext.createImageData(width, height);
+    for (let i = 0; i < pixelCount; i++) {
+      const value = 255 - adaptiveData.data[i * 4];
+      const offset = i * 4;
+      invertedData.data[offset] = value;
+      invertedData.data[offset + 1] = value;
+      invertedData.data[offset + 2] = value;
+      invertedData.data[offset + 3] = 255;
+    }
+    invertedContext.putImageData(invertedData, 0, 0);
+
     return [
       { canvas: original, pageSegmentation: '3' },
       { canvas: enhanced, pageSegmentation: '6' },
       { canvas: adaptive, pageSegmentation: '6' },
-      { canvas: enhanced, pageSegmentation: '11' }
+      { canvas: enhanced, pageSegmentation: '11' },
+      { canvas: invertedAdaptive, pageSegmentation: '6' }
     ];
   }
 

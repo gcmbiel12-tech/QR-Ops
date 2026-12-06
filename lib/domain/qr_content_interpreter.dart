@@ -44,6 +44,17 @@ class QrContentInterpreter {
       );
     }
 
+    if (raw.toUpperCase().startsWith('MECARD:')) {
+      final fields = _parseMeCard(raw);
+      if (fields.isNotEmpty) {
+        return QrContentInterpretation(
+          kind: QrContentKind.vcard,
+          rawValue: value,
+          fields: fields,
+        );
+      }
+    }
+
     final uri = Uri.tryParse(raw);
     if (uri != null) {
       final scheme = uri.scheme.toLowerCase();
@@ -118,6 +129,31 @@ class QrContentInterpreter {
 
   bool _looksLikeEmail(String value) =>
       RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value);
+
+  Map<String, String> _parseMeCard(String value) {
+    final fields = <String, String>{};
+    final body = value.substring(value.indexOf(':') + 1);
+    const labels = {
+      'N': 'Nome',
+      'TEL': 'Telefone',
+      'EMAIL': 'E-mail',
+      'ORG': 'Organiza\u00e7\u00e3o',
+      'URL': 'Site',
+      'ADR': 'Endere\u00e7o',
+      'NOTE': 'Observa\u00e7\u00e3o',
+    };
+
+    for (final part in body.split(';')) {
+      final separator = part.indexOf(':');
+      if (separator <= 0) continue;
+      final key = part.substring(0, separator).toUpperCase();
+      final label = labels[key];
+      if (label == null) continue;
+      final content = part.substring(separator + 1).trim();
+      if (content.isNotEmpty) fields.putIfAbsent(label, () => content);
+    }
+    return Map.unmodifiable(fields);
+  }
 
   Map<String, String> _parseVcard(String value) {
     final fields = <String, String>{};

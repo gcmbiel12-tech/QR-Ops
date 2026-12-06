@@ -1,5 +1,9 @@
+import 'dart:convert';
+
+import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
@@ -153,12 +157,84 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
     }
   }
 
+  List<QrRecord> _selectedRecords(List<QrRecord> records) => records
+      .where((record) => _selectedIds.contains(record.id))
+      .toList(growable: false);
+
   Future<void> _copySelected(List<QrRecord> records) async {
-    final selected = records
-        .where((record) => _selectedIds.contains(record.id))
-        .toList();
+    final selected = _selectedRecords(records);
     if (selected.isEmpty) return;
     await _copyContent(selected.map((record) => record.content).join('\n'));
+  }
+
+  String _csvCell(String value) {
+    // Prevent spreadsheet formula execution from untrusted QR contents.
+    final safeValue = RegExp(r'^\s*[=+\-@]').hasMatch(value)
+        ? "'$value"
+        : value;
+    return '"${safeValue.replaceAll('"', '""')}"';
+  }
+
+  Future<void> _downloadSelected(List<QrRecord> records) async {
+    final selected = _selectedRecords(records);
+    if (selected.isEmpty) return;
+    final rows = <String>[
+      ['numero', 'tipo', 'nome', 'descricao', 'conteudo', 'data'].join(';'),
+      for (var index = 0; index < selected.length; index++)
+        [
+          '${index + 1}',
+          selected[index].contentType,
+          selected[index].name,
+          selected[index].description,
+          selected[index].content,
+          selected[index].createdAt.toIso8601String(),
+        ].map(_csvCell).join(';'),
+    ];
+    try {
+      await FileSaver.instance.saveFile(
+        name: 'qr-ops-historico-selecionado',
+        bytes: Uint8List.fromList(utf8.encode('\uFEFF${rows.join('\r\n')}')),
+        fileExtension: 'csv',
+        mimeType: MimeType.csv,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Arquivo CSV preparado para salvar.')),
+        );
+    } on Object {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Não foi possível exportar o CSV.')),
+        );
+    }
+  }
+
+  Future<void> _shareSelected(List<QrRecord> records) async {
+    final selected = _selectedRecords(records);
+    if (selected.isEmpty) return;
+    final text = selected
+        .asMap()
+        .entries
+        .map((entry) => '${entry.key + 1}. ${entry.value.content}')
+        .join('\n');
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: text, subject: 'Leituras do QR Ops'),
+      );
+    } on Object {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível abrir o compartilhamento.'),
+          ),
+        );
+    }
   }
 
   Future<void> _deleteSelected(List<QrRecord> records) async {
@@ -350,12 +426,19 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
                                 record.content.toLowerCase().contains(
                                   _searchQuery,
                                 ) ||
+                                record.name.toLowerCase().contains(
+                                  _searchQuery,
+                                ) ||
+                                record.description.toLowerCase().contains(
+                                  _searchQuery,
+                                ) ||
                                 record.symbology.toLowerCase().contains(
                                   _searchQuery,
                                 ) ||
                                 record.contentType.toLowerCase().contains(
                                   _searchQuery,
-                                );
+                                ) ||
+                                record.operation.name.contains(_searchQuery);
                             final matchesType =
                                 _contentTypeFilter == null ||
                                 record.contentType == _contentTypeFilter;
@@ -406,9 +489,28 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
                               ),
                               if (selectedCount > 0) ...[
                                 TextButton.icon(
+                                  key: const ValueKey(
+                                    'qr-history-copy-selected',
+                                  ),
                                   onPressed: () => _copySelected(records),
                                   icon: const Icon(Icons.copy),
                                   label: const Text('Copiar conteúdos'),
+                                ),
+                                TextButton.icon(
+                                  key: const ValueKey(
+                                    'qr-history-download-selected',
+                                  ),
+                                  onPressed: () => _downloadSelected(records),
+                                  icon: const Icon(Icons.download_outlined),
+                                  label: const Text('Baixar CSV'),
+                                ),
+                                TextButton.icon(
+                                  key: const ValueKey(
+                                    'qr-history-share-selected',
+                                  ),
+                                  onPressed: () => _shareSelected(records),
+                                  icon: const Icon(Icons.share_outlined),
+                                  label: const Text('Compartilhar'),
                                 ),
                                 TextButton.icon(
                                   onPressed: () => _deleteSelected(records),

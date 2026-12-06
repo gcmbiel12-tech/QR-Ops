@@ -2,8 +2,11 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:zxing2/qrcode.dart' as zxing;
+import 'package:zxing2/zxing2.dart' show DecodeHintType, DecodeHints;
 
 const int maxQrImageBytes = 20 * 1024 * 1024;
+const int maxQrImagePixels = 40 * 1000 * 1000;
+const int maxQrImageDimension = 2600;
 
 /// Decodes a QR Code from image bytes using the same implementation used by
 /// the Web image-upload and drag-and-drop flows.
@@ -24,10 +27,30 @@ String decodeQrFromImageBytes(Uint8List bytes) {
   }
 
   final orientedImage = img.bakeOrientation(decodedImage);
-  final rgbaBytes = orientedImage
+  final sourcePixelCount = orientedImage.width * orientedImage.height;
+  if (sourcePixelCount > maxQrImagePixels) {
+    throw const FormatException(
+      'The image resolution exceeds the processing limit.',
+    );
+  }
+
+  final maxDimension = orientedImage.width > orientedImage.height
+      ? orientedImage.width
+      : orientedImage.height;
+  final scanImage = maxDimension > maxQrImageDimension
+      ? img.copyResize(
+          orientedImage,
+          width: (orientedImage.width * maxQrImageDimension / maxDimension)
+              .round(),
+          height: (orientedImage.height * maxQrImageDimension / maxDimension)
+              .round(),
+        )
+      : orientedImage;
+
+  final rgbaBytes = scanImage
       .convert(numChannels: 4)
       .getBytes(order: img.ChannelOrder.rgba);
-  final pixels = Int32List(orientedImage.width * orientedImage.height);
+  final pixels = Int32List(scanImage.width * scanImage.height);
 
   for (var pixelIndex = 0; pixelIndex < pixels.length; pixelIndex++) {
     final byteIndex = pixelIndex * 4;
@@ -39,13 +62,14 @@ String decodeQrFromImageBytes(Uint8List bytes) {
   }
 
   final source = zxing.RGBLuminanceSource(
-    orientedImage.width,
-    orientedImage.height,
+    scanImage.width,
+    scanImage.height,
     pixels,
   );
-  final bitmap = zxing.BinaryBitmap(zxing.GlobalHistogramBinarizer(source));
+  final bitmap = zxing.BinaryBitmap(zxing.HybridBinarizer(source));
+  final hints = DecodeHints()..put(DecodeHintType.tryHarder);
   try {
-    return zxing.QRCodeReader().decode(bitmap).text;
+    return zxing.QRCodeReader().decode(bitmap, hints: hints).text;
   } on Object catch (error) {
     throw FormatException('No readable QR Code was found in the image.', error);
   }

@@ -74,6 +74,7 @@ class _QrOpsShellState extends State<QrOpsShell> {
 
   int _selectedIndex = 0;
   int _historyRefreshToken = 0;
+  final Set<int> _visitedAreas = {0};
   late final QrCreationService _creationService;
 
   @override
@@ -83,7 +84,10 @@ class _QrOpsShellState extends State<QrOpsShell> {
   }
 
   void _selectArea(int index) {
-    setState(() => _selectedIndex = index);
+    setState(() {
+      _selectedIndex = index;
+      _visitedAreas.add(index);
+    });
   }
 
   Future<void> _openAccount() async {
@@ -124,31 +128,46 @@ class _QrOpsShellState extends State<QrOpsShell> {
                 child: IndexedStack(
                   index: _selectedIndex,
                   children: [
-                    HomePage(
-                      onNavigate: _selectArea,
-                      onAccountTap: _openAccount,
-                    ),
-                    QrCreatePage(
-                      service: _creationService,
-                      onRecordCreated: () =>
-                          setState(() => _historyRefreshToken++),
-                    ),
-                    QrScanPage(
-                      isActive: _selectedIndex == 2,
-                      repository: widget.repository,
-                      onRecordRead: () =>
-                          setState(() => _historyRefreshToken++),
-                    ),
-                    QrOcrPage(
-                      repository: widget.repository,
-                      onRecordSaved: () =>
-                          setState(() => _historyRefreshToken++),
-                    ),
-                    QrOrganizePage(
-                      repository: widget.repository,
-                      refreshToken: _historyRefreshToken,
-                      isActive: _selectedIndex == 4,
-                    ),
+                    if (_visitedAreas.contains(0))
+                      HomePage(
+                        onNavigate: _selectArea,
+                        onAccountTap: _openAccount,
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_visitedAreas.contains(1))
+                      QrCreatePage(
+                        service: _creationService,
+                        onRecordCreated: () =>
+                            setState(() => _historyRefreshToken++),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_visitedAreas.contains(2))
+                      QrScanPage(
+                        isActive: _selectedIndex == 2,
+                        repository: widget.repository,
+                        onRecordRead: () =>
+                            setState(() => _historyRefreshToken++),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_visitedAreas.contains(3))
+                      QrOcrPage(
+                        repository: widget.repository,
+                        onRecordSaved: () =>
+                            setState(() => _historyRefreshToken++),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    if (_visitedAreas.contains(4))
+                      QrOrganizePage(
+                        repository: widget.repository,
+                        refreshToken: _historyRefreshToken,
+                        isActive: _selectedIndex == 4,
+                      )
+                    else
+                      const SizedBox.shrink(),
                   ],
                 ),
               ),

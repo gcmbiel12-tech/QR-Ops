@@ -45,6 +45,7 @@ void main() {
         expect(find.text('Crie, leia e organize códigos.'), findsOneWidget);
         expect(find.text('Site ou link'), findsNothing);
         expect(find.text('Acesso rápido'), findsOneWidget);
+        expect(find.byType(QrScanPage), findsNothing);
 
         await tester.tap(find.byKey(const ValueKey('nav-criar')));
         await tester.pumpAndSettle();

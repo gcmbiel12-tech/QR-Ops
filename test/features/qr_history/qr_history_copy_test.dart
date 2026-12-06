@@ -58,6 +58,94 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('shows bulk result actions when history items are selected', (
+    tester,
+  ) async {
+    final repository = _MemoryQrRecordRepository([
+      QrRecord.read(
+        content: 'https://example.com/selected',
+        symbology: 'qr',
+        createdAt: DateTime.utc(2026, 10, 24),
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QrHistoryPage(
+            repository: repository,
+            refreshToken: 0,
+            isActive: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(ValueKey('qr-history-select-${repository.records.single.id}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('qr-history-copy-selected')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('qr-history-download-selected')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('qr-history-share-selected')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('searches history by record name and description', (
+    tester,
+  ) async {
+    const content = 'https://example.com/asset/42';
+    final repository = _MemoryQrRecordRepository([
+      QrRecord.read(
+        content: content,
+        symbology: 'qr',
+        contentType: 'url',
+        name: 'Inventário',
+        description: 'Setor manutenção',
+        createdAt: DateTime.utc(2026, 10, 24),
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QrHistoryPage(
+            repository: repository,
+            refreshToken: 0,
+            isActive: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(content), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('qr-history-search')),
+      'manutenção',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(content), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('qr-history-search')),
+      'não existe',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(content), findsNothing);
+  });
 }
 
 class _MemoryQrRecordRepository implements QrRecordRepository {
