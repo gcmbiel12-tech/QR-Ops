@@ -41,7 +41,6 @@ class _QrAccountPageState extends State<QrAccountPage> {
   bool _busy = false;
   String? _message;
   String? _error;
-  bool _syncBusy = false;
 
   @override
   void dispose() {
@@ -116,152 +115,6 @@ class _QrAccountPageState extends State<QrAccountPage> {
     }
   }
 
-  Future<void> _enableSync(
-    QrAuthUser user, {
-    required bool importExisting,
-  }) async {
-    final sync = widget.syncService;
-    if (sync == null) {
-      setState(
-        () => _error =
-            'A fila de sincronização não está disponível neste ambiente.',
-      );
-      return;
-    }
-    var consent = true;
-    if (importExisting) {
-      final records = await sync.localRecordsForImport(user.id);
-      if (!mounted) return;
-      consent =
-          await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Importar dados locais?'),
-              content: Text(
-                'Importar até ${records.length} registros locais para ${user.email}? O envio começa após sua confirmação.',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Cancelar'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Autorizar importação'),
-                ),
-              ],
-            ),
-          ) ??
-          false;
-    } else {
-      consent =
-          await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Ativar sincronização?'),
-              content: const Text(
-                'Sincronizar apenas novas alterações. Os dados existentes não serão importados.',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Cancelar'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Ativar'),
-                ),
-              ],
-            ),
-          ) ??
-          false;
-    }
-    if (!consent || !mounted) return;
-    setState(() {
-      _syncBusy = true;
-      _error = null;
-      _message = null;
-    });
-    try {
-      await sync.enable(
-        ownerId: user.id,
-        importExistingLocalData: importExisting,
-        consentGranted: true,
-      );
-      final report = await sync.syncOnce(user.id);
-      final pending = await sync.pendingCount(user.id);
-      if (mounted)
-        setState(
-          () => _message =
-              'Sincronização ativada. Aplicadas: ${report.applied}; conflitos: ${report.conflicts}; pendentes: $pending.',
-        );
-    } on Object {
-      if (mounted)
-        setState(
-          () => _error = 'Não foi possível ativar ou sincronizar. As operações pendentes foram preservadas para nova tentativa.',
-        );
-    } finally {
-      if (mounted) setState(() => _syncBusy = false);
-    }
-  }
-
-  Future<void> _syncNow(QrAuthUser user) async {
-    final sync = widget.syncService;
-    if (sync == null) return;
-    setState(() {
-      _syncBusy = true;
-      _error = null;
-    });
-    try {
-      final report = await sync.syncOnce(user.id);
-      final pending = await sync.pendingCount(user.id);
-      if (mounted)
-        setState(
-          () => _message =
-              'Resultado: ${report.applied} aplicadas, ${report.conflicts} conflitos, ${report.deferred} adiadas; pendentes: $pending.',
-        );
-    } on Object {
-      if (mounted)
-        setState(
-          () => _error = 'Falha de sincronização. Os dados locais e a fila foram preservados.',
-        );
-    } finally {
-      if (mounted) setState(() => _syncBusy = false);
-    }
-  }
-
-  Future<void> _toggleSyncEnabled(QrAuthUser user, bool enabled) async {
-    if (enabled) {
-      await _enableSync(user, importExisting: false);
-    } else {
-      await _disableSync(user);
-    }
-  }
-
-  Future<void> _disableSync(QrAuthUser user) async {
-    final sync = widget.syncService;
-    if (sync == null) return;
-    setState(() {
-      _syncBusy = true;
-      _error = null;
-      _message = null;
-    });
-    try {
-      await sync.disable(user.id);
-      if (mounted) {
-        setState(
-          () => _message = 'Sincronização automática desativada. Seus dados locais e remotos foram preservados.',
-        );
-      }
-    } on Object {
-      if (mounted) {
-        setState(() => _error = 'Não foi possível alterar a sincronização.');
-      }
-    } finally {
-      if (mounted) setState(() => _syncBusy = false);
-    }
-  }
-
   Future<void> _exportLocalData() async {
     final repository = widget.repository;
     if (repository == null) {
@@ -273,7 +126,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Exportar meus dados?'),
         content: const Text(
-          'O arquivo conterá até os 1.000 registros mais recentes vinculados a esta conta. Registros antigos ainda sem vínculo com uma conta não serão incluídos; eles podem ser associados a esta conta pela opção de importação. O arquivo será salvo somente após sua confirmação.',
+          'O arquivo conterá até os 1.000 registros mais recentes disponíveis nesta conta. O arquivo será salvo somente após sua confirmação.',
         ),
         actions: [
           TextButton(
@@ -512,11 +365,6 @@ class _QrAccountPageState extends State<QrAccountPage> {
     }
   }
 
-  String _formatDateTime(DateTime value) {
-    String twoDigits(int number) => number.toString().padLeft(2, '0');
-    return '${twoDigits(value.day)}/${twoDigits(value.month)}/${value.year} ${twoDigits(value.hour)}:${twoDigits(value.minute)}';
-  }
-
   void _changeMode(_AuthMode mode) {
     setState(() {
       _mode = mode;
@@ -573,7 +421,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
                     const SizedBox(height: 8),
                     if (user == null)
                       const Text(
-                        'Entre ou crie uma conta. A sincronização só ocorre após sua autorização.',
+                        'Entre ou crie uma conta para manter seus códigos e preferências associados ao seu perfil.',
                         textAlign: TextAlign.center,
                       )
                     else ...[
@@ -635,85 +483,6 @@ class _QrAccountPageState extends State<QrAccountPage> {
                     if (snapshot.hasError)
                       const Text('Não foi possível ler o estado da sessão.'),
                     if (user != null) ...[
-                      if (widget.syncService != null) ...[
-                        FutureBuilder<bool>(
-                          future: widget.syncService!.isEnabled(user.id),
-                          builder: (context, enabledSnapshot) {
-                            final enabled = enabledSnapshot.data ?? true;
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SwitchListTile(
-                                  key: const ValueKey('sync-toggle'),
-                                  contentPadding: EdgeInsets.zero,
-                                  secondary: const Icon(
-                                    Icons.cloud_sync_outlined,
-                                  ),
-                                  title: const Text('Sincronização automática'),
-                                  subtitle: Text(
-                                    enabled
-                                        ? 'Ativa: seus novos QR Codes e alterações são sincronizados automaticamente.'
-                                        : 'Desativada: os dados permanecem neste dispositivo.',
-                                  ),
-                                  value: enabled,
-                                  onChanged: _syncBusy
-                                      ? null
-                                      : (value) =>
-                                            _toggleSyncEnabled(user, value),
-                                ),
-                                FutureBuilder<int>(
-                                  future: widget.syncService!.pendingCount(
-                                    user.id,
-                                  ),
-                                  builder: (context, pendingSnapshot) => Text(
-                                    'Operações pendentes: ${pendingSnapshot.data ?? '…'}',
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                                FutureBuilder<DateTime?>(
-                                  future: widget.syncService!.lastSyncAt(
-                                    user.id,
-                                  ),
-                                  builder: (context, lastSyncSnapshot) {
-                                    final lastSync = lastSyncSnapshot.data;
-                                    return Text(
-                                      lastSync == null
-                                          ? 'Última sincronização concluída: ainda não registrada'
-                                          : 'Última sincronização concluída: ${_formatDateTime(lastSync.toLocal())}',
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: 12),
-                                if (enabled) ...[
-                                  FilledButton.icon(
-                                    onPressed: _syncBusy
-                                        ? null
-                                        : () => _syncNow(user),
-                                    icon: const Icon(Icons.sync),
-                                    label: const Text('Sincronizar agora'),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: _syncBusy
-                                        ? null
-                                        : () => _enableSync(
-                                            user,
-                                            importExisting: true,
-                                          ),
-                                    child: const Text(
-                                      'Importar dados deste dispositivo',
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                      ],
                       OutlinedButton.icon(
                         onPressed: _busy ? null : _exportLocalData,
                         icon: const Icon(Icons.download_outlined),
@@ -735,8 +504,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
                       ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
-                        onPressed:
-                            _busy || _syncBusy || widget.syncService == null
+                        onPressed: _busy || widget.syncService == null
                             ? null
                             : () => _deleteAccount(user),
                         style: OutlinedButton.styleFrom(
