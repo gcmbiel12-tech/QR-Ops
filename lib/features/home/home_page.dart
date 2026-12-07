@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key, required this.onNavigate, this.onAccountTap});
@@ -83,6 +85,10 @@ class HomePage extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (kIsWeb && MediaQuery.sizeOf(context).width < 600) ...[
+                  const SizedBox(height: 12),
+                  const _InstallAppSuggestion(),
+                ],
                 const SizedBox(height: 24),
                 Text('Acesso rápido', style: theme.textTheme.titleLarge),
                 const SizedBox(height: 12),
@@ -107,6 +113,102 @@ class HomePage extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InstallAppSuggestion extends StatefulWidget {
+  const _InstallAppSuggestion();
+
+  @override
+  State<_InstallAppSuggestion> createState() => _InstallAppSuggestionState();
+}
+
+class _InstallAppSuggestionState extends State<_InstallAppSuggestion> {
+  static const _dismissedKey = 'qr_ops_install_suggestion_dismissed';
+  bool _dismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDismissedPreference();
+  }
+
+  Future<void> _loadDismissedPreference() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (mounted) {
+        setState(
+          () => _dismissed = preferences.getBool(_dismissedKey) ?? false,
+        );
+      }
+    } on Object {
+      // A falha na preferência não deve impedir o uso da tela inicial.
+    }
+  }
+
+  Future<void> _dismissSuggestion() async {
+    setState(() => _dismissed = true);
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(_dismissedKey, true);
+    } on Object {
+      // A sugestão permanece dispensada durante esta sessão.
+    }
+  }
+
+  Future<void> _showInstructions() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Adicionar QR Ops à tela inicial'),
+        content: const Text(
+          'Android (Chrome): abra o menu ⋮ do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.\n\niPhone (Safari): toque em Compartilhar e escolha “Adicionar à Tela de Início”.\n\nDepois disso, você poderá abrir o QR Ops pelo ícone, como um aplicativo.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Entendi'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_dismissed) return const SizedBox.shrink();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Row(
+          children: [
+            const Icon(Icons.install_mobile_outlined),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Tenha o QR Ops no celular',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text('Adicione à tela inicial para abrir como um app.'),
+                ],
+              ),
+            ),
+            TextButton(
+              onPressed: _showInstructions,
+              child: const Text('Como?'),
+            ),
+            IconButton(
+              tooltip: 'Dispensar sugestão',
+              onPressed: _dismissSuggestion,
+              icon: const Icon(Icons.close, size: 18),
+            ),
+          ],
         ),
       ),
     );

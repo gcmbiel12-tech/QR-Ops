@@ -39,6 +39,20 @@ void main() {
 
   tearDown(() => database.close());
 
+  test('enables automatic sync by default for a signed-in account', () async {
+    expect(await service.isEnabled('user-a'), isTrue);
+
+    final local = await repository.insert(
+      QrRecord.created(content: 'new record synced automatically'),
+    );
+    final report = await service.syncOnce('user-a');
+
+    expect(report.applied, 1);
+    expect(transport.appliedOwner, 'user-a');
+    expect((await repository.findById(local.id))?.revision, 1);
+    expect(await service.lastSyncAt('user-a'), isNotNull);
+  });
+
   test(
     'pushes pending changes, pulls only account records and stores sync time',
     () async {

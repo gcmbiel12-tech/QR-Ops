@@ -35,6 +35,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _confirmPassword = TextEditingController();
   final _displayName = TextEditingController();
   _AuthMode _mode = _AuthMode.signIn;
   bool _busy = false;
@@ -46,6 +47,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _confirmPassword.dispose();
     _displayName.dispose();
     super.dispose();
   }
@@ -228,28 +230,36 @@ class _QrAccountPageState extends State<QrAccountPage> {
     }
   }
 
-  Future<void> _togglePause(QrAuthUser user) async {
-    final sync = widget.syncService;
-    if (sync == null) return;
-    final paused = await sync.isPaused(user.id);
-    await sync.setPaused(user.id, !paused);
-    if (mounted)
-      setState(
-        () => _message = paused
-            ? 'Sincronização retomada.'
-            : 'Sincronização pausada. A fila foi preservada.',
-      );
-    if (paused) await _syncNow(user);
+  Future<void> _toggleSyncEnabled(QrAuthUser user, bool enabled) async {
+    if (enabled) {
+      await _enableSync(user, importExisting: false);
+    } else {
+      await _disableSync(user);
+    }
   }
 
   Future<void> _disableSync(QrAuthUser user) async {
     final sync = widget.syncService;
     if (sync == null) return;
-    await sync.disable(user.id);
-    if (mounted)
-      setState(
-        () => _message = 'Sincronização desativada. Os dados locais, remotos e operações pendentes foram preservados.',
-      );
+    setState(() {
+      _syncBusy = true;
+      _error = null;
+      _message = null;
+    });
+    try {
+      await sync.disable(user.id);
+      if (mounted) {
+        setState(
+          () => _message = 'Sincronização automática desativada. Seus dados locais e remotos foram preservados.',
+        );
+      }
+    } on Object {
+      if (mounted) {
+        setState(() => _error = 'Não foi possível alterar a sincronização.');
+      }
+    } finally {
+      if (mounted) setState(() => _syncBusy = false);
+    }
   }
 
   Future<void> _exportLocalData() async {
@@ -510,6 +520,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
   void _changeMode(_AuthMode mode) {
     setState(() {
       _mode = mode;
+      _confirmPassword.clear();
       _message = null;
       _error = null;
     });
@@ -628,16 +639,34 @@ class _QrAccountPageState extends State<QrAccountPage> {
                         FutureBuilder<bool>(
                           future: widget.syncService!.isEnabled(user.id),
                           builder: (context, enabledSnapshot) {
-                            final enabled = enabledSnapshot.data ?? false;
+                            final enabled = enabledSnapshot.data ?? true;
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                SwitchListTile(
+                                  key: const ValueKey('sync-toggle'),
+                                  contentPadding: EdgeInsets.zero,
+                                  secondary: const Icon(
+                                    Icons.cloud_sync_outlined,
+                                  ),
+                                  title: const Text('Sincronização automática'),
+                                  subtitle: Text(
+                                    enabled
+                                        ? 'Ativa: seus novos QR Codes e alterações são sincronizados automaticamente.'
+                                        : 'Desativada: os dados permanecem neste dispositivo.',
+                                  ),
+                                  value: enabled,
+                                  onChanged: _syncBusy
+                                      ? null
+                                      : (value) =>
+                                            _toggleSyncEnabled(user, value),
+                                ),
                                 FutureBuilder<int>(
                                   future: widget.syncService!.pendingCount(
                                     user.id,
                                   ),
                                   builder: (context, pendingSnapshot) => Text(
-                                    'Sincronização: ${!enabled ? 'desativada' : 'ativada'} · operações pendentes: ${pendingSnapshot.data ?? '…'}',
+                                    'Operações pendentes: ${pendingSnapshot.data ?? '…'}',
                                     textAlign: TextAlign.center,
                                   ),
                                 ),
@@ -659,33 +688,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
                                   },
                                 ),
                                 const SizedBox(height: 12),
-                                if (!enabled) ...[
-                                  FilledButton.icon(
-                                    onPressed: _syncBusy
-                                        ? null
-                                        : () => _enableSync(
-                                            user,
-                                            importExisting: true,
-                                          ),
-                                    icon: const Icon(
-                                      Icons.cloud_upload_outlined,
-                                    ),
-                                    label: const Text(
-                                      'Ativar e importar dados locais',
-                                    ),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: _syncBusy
-                                        ? null
-                                        : () => _enableSync(
-                                            user,
-                                            importExisting: false,
-                                          ),
-                                    child: const Text(
-                                      'Ativar sem importar dados existentes',
-                                    ),
-                                  ),
-                                ] else ...[
+                                if (enabled) ...[
                                   FilledButton.icon(
                                     onPressed: _syncBusy
                                         ? null
@@ -701,23 +704,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
                                             importExisting: true,
                                           ),
                                     child: const Text(
-                                      'Importar dados locais pendentes',
-                                    ),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: _syncBusy
-                                        ? null
-                                        : () => _togglePause(user),
-                                    child: const Text(
-                                      'Pausar / retomar sincronização',
-                                    ),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: _syncBusy
-                                        ? null
-                                        : () => _disableSync(user),
-                                    child: const Text(
-                                      'Desativar sincronização',
+                                      'Importar dados deste dispositivo',
                                     ),
                                   ),
                                 ],
@@ -770,6 +757,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
                               key: const ValueKey('auth-email'),
                               controller: _email,
                               keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
                               autofillHints: const [AutofillHints.email],
                               decoration: const InputDecoration(
                                 labelText: 'E-mail',
@@ -789,6 +777,12 @@ class _QrAccountPageState extends State<QrAccountPage> {
                                 key: const ValueKey('auth-password'),
                                 controller: _password,
                                 obscureText: true,
+                                textInputAction: _mode == _AuthMode.signIn
+                                    ? TextInputAction.done
+                                    : TextInputAction.next,
+                                onFieldSubmitted: (_) {
+                                  if (_mode == _AuthMode.signIn) _submit();
+                                },
                                 autofillHints: _mode == _AuthMode.signIn
                                     ? const [AutofillHints.password]
                                     : const [AutofillHints.newPassword],
@@ -802,6 +796,31 @@ class _QrAccountPageState extends State<QrAccountPage> {
                                   return null;
                                 },
                               ),
+                              if (_mode == _AuthMode.signUp) ...[
+                                const SizedBox(height: 12),
+                                TextFormField(
+                                  key: const ValueKey('auth-confirm-password'),
+                                  controller: _confirmPassword,
+                                  obscureText: true,
+                                  textInputAction: TextInputAction.done,
+                                  autofillHints: const [
+                                    AutofillHints.newPassword,
+                                  ],
+                                  decoration: const InputDecoration(
+                                    labelText: 'Confirme sua senha',
+                                  ),
+                                  validator: (value) {
+                                    if ((value ?? '').isEmpty) {
+                                      return 'Confirme sua senha.';
+                                    }
+                                    if (value != _password.text) {
+                                      return 'As senhas não coincidem.';
+                                    }
+                                    return null;
+                                  },
+                                  onFieldSubmitted: (_) => _submit(),
+                                ),
+                              ],
                             ],
                             const SizedBox(height: 20),
                             SizedBox(

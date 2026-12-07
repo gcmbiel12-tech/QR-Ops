@@ -56,6 +56,7 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
             await Supabase.initialize(
               url: SupabaseAppConfig.url,
               publishableKey: SupabaseAppConfig.publishableKey,
+              authOptions: const FlutterAuthClientOptions(persistSession: true),
             );
           }
           final client = Supabase.instance.client;

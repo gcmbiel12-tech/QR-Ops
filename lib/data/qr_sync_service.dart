@@ -30,7 +30,7 @@ class QrSyncService {
 
   Future<bool> isEnabled(String ownerId) async {
     final preferences = await SharedPreferences.getInstance();
-    return preferences.getBool(_enabledKey(ownerId)) ?? false;
+    return preferences.getBool(_enabledKey(ownerId)) ?? true;
   }
 
   Future<void> setPaused(String ownerId, bool paused) async {
@@ -134,9 +134,7 @@ class QrSyncService {
     _requireCurrentOwner(ownerId);
     final enabled = await isEnabled(ownerId);
     _requireCurrentOwner(ownerId);
-    final paused = await isPaused(ownerId);
-    _requireCurrentOwner(ownerId);
-    if (!enabled || paused) {
+    if (!enabled) {
       return const QrSyncReport(applied: 0, conflicts: 0, deferred: 0);
     }
     final coordinator = QrSyncCoordinator(

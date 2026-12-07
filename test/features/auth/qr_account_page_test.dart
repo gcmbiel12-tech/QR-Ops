@@ -41,7 +41,8 @@ void main() {
       find.byKey(const ValueKey('auth-password')),
       'long-password',
     );
-    await tester.tap(find.text('Entrar').last);
+    await tester.showKeyboard(find.byKey(const ValueKey('auth-password')));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
     expect(auth.signInCalls, 1);
@@ -188,6 +189,10 @@ void main() {
       find.byKey(const ValueKey('auth-password')),
       'long-password',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey('auth-confirm-password')),
+      'long-password',
+    );
     await tester.ensureVisible(find.text('Cadastrar'));
     await tester.tap(find.text('Cadastrar'));
     await tester.pumpAndSettle();
@@ -202,6 +207,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(auth.resetCalls, 1);
     expect(find.textContaining('instruções de recuperação'), findsOneWidget);
+  });
+
+  testWidgets('rejects registration when password confirmation differs', (
+    tester,
+  ) async {
+    final auth = _FakeAuthGateway();
+    await tester.pumpWidget(MaterialApp(home: QrAccountPage(auth: auth)));
+    await tester.tap(find.text('Criar conta'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('auth-email')),
+      'new@example.com',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('auth-password')),
+      'long-password',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('auth-confirm-password')),
+      'different-password',
+    );
+    await tester.ensureVisible(find.text('Cadastrar'));
+    await tester.tap(find.text('Cadastrar'));
+    await tester.pumpAndSettle();
+
+    expect(auth.signUpCalls, 0);
+    expect(find.text('As senhas não coincidem.'), findsOneWidget);
   });
 
   testWidgets('reports service failures without claiming success', (
