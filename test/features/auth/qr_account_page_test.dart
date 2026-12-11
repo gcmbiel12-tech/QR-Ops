@@ -48,6 +48,12 @@ void main() {
     expect(auth.signInCalls, 1);
     expect(auth.currentUser?.email, 'a@example.com');
     expect(find.text('Minha Conta'), findsOneWidget);
+    expect(find.text('Sincronização em nuvem'), findsOneWidget);
+    expect(
+      find.textContaining('conteúdo do código é enviado integralmente'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('permanecem neste dispositivo'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Sair da conta'),

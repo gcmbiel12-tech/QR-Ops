@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
 
@@ -108,7 +109,9 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Detalhes da leitura - ${record.contentType}'),
-        content: SingleChildScrollView(child: SelectableText(record.content)),
+        content: SingleChildScrollView(
+          child: SelectableText(maskQrContentForDisplay(record.content)),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -119,7 +122,11 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
               Navigator.pop(context);
               _copyContent(record.content);
             },
-            child: const Text('Copiar conteúdo'),
+            child: Text(
+              qrContentContainsSensitiveFields(record.content)
+                  ? 'Copiar conteúdo completo'
+                  : 'Copiar conteúdo',
+            ),
           ),
         ],
       ),
@@ -545,7 +552,7 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
                                       }),
                                     ),
                                     title: Text(
-                                      record.content,
+                                      maskQrContentForDisplay(record.content),
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -560,7 +567,12 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
                                           key: ValueKey(
                                             'qr-history-copy-${record.id}',
                                           ),
-                                          tooltip: 'Copiar conteúdo',
+                                          tooltip:
+                                              qrContentContainsSensitiveFields(
+                                                record.content,
+                                              )
+                                              ? 'Copiar conteúdo completo'
+                                              : 'Copiar conteúdo',
                                           onPressed: () =>
                                               _copyContent(record.content),
                                           icon: const Icon(Icons.copy_rounded),

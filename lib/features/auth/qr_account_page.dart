@@ -478,6 +478,35 @@ class _QrAccountPageState extends State<QrAccountPage> {
                         ),
                       ),
                       const SizedBox(height: 16),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.cloud_sync_outlined),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Sincronização em nuvem',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    const Text(
+                                      'Com a conta conectada, os QR Codes elegíveis são sincronizados automaticamente entre dispositivos. O conteúdo do código é enviado integralmente e pode incluir dados pessoais ou senhas. Leituras de texto extraído por OCR permanecem neste dispositivo.',
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                     const SizedBox(height: 8),
                     if (snapshot.hasError)

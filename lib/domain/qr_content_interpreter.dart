@@ -217,3 +217,129 @@ class QrContentInterpreter {
     return fields.containsKey('S') ? Map.unmodifiable(fields) : null;
   }
 }
+
+/// Returns a presentation-safe version of QR content without changing the
+/// original value used for storage, synchronization, copying, or export.
+String maskQrContentForDisplay(String value) {
+  if (value.startsWith('WIFI:')) {
+    final body = value.substring(5);
+    final output = StringBuffer('WIFI:');
+    var segmentStart = 0;
+    var escaped = false;
+    for (var index = 0; index < body.length; index++) {
+      final character = body[index];
+      if (escaped) {
+        escaped = false;
+      } else if (character == r'\') {
+        escaped = true;
+      } else if (character == ';') {
+        final segment = body.substring(segmentStart, index);
+        output
+          ..write(segment.startsWith('P:') ? 'P:••••' : segment)
+          ..write(';');
+        segmentStart = index + 1;
+      }
+    }
+    final lastSegment = body.substring(segmentStart);
+    output.write(lastSegment.startsWith('P:') ? 'P:••••' : lastSegment);
+    return output.toString();
+  }
+
+  if (value.toUpperCase().startsWith('BEGIN:VCARD')) {
+    return value
+        .split(RegExp(r'\r?\n'))
+        .map((line) {
+          final separator = line.indexOf(':');
+          if (separator <= 0) return line;
+          final property = line
+              .substring(0, separator)
+              .split(';')
+              .first
+              .toUpperCase();
+          final label = switch (property) {
+            'TEL' => 'Telefone',
+            'EMAIL' => 'E-mail',
+            'ADR' => 'Endereço',
+            'NOTE' => 'Observação',
+            _ => null,
+          };
+          if (label == null) return line;
+          return '${line.substring(0, separator + 1)}${maskQrContactField(label, line.substring(separator + 1))}';
+        })
+        .join('\n');
+  }
+
+  if (value.toUpperCase().startsWith('MECARD:')) {
+    final body = value.substring(value.indexOf(':') + 1);
+    final output = StringBuffer('MECARD:');
+    final segment = StringBuffer();
+    var escaped = false;
+
+    void flushSegment() {
+      final part = segment.toString();
+      final separator = part.indexOf(':');
+      if (separator <= 0) {
+        output.write(part);
+      } else {
+        final key = part.substring(0, separator).toUpperCase();
+        final label = switch (key) {
+          'TEL' => 'Telefone',
+          'EMAIL' => 'E-mail',
+          'ADR' => 'Endereço',
+          'NOTE' => 'Observação',
+          _ => null,
+        };
+        output.write(
+          label == null
+              ? part
+              : '${part.substring(0, separator + 1)}${maskQrContactField(label, part.substring(separator + 1))}',
+        );
+      }
+      segment.clear();
+    }
+
+    for (final character in body.split('')) {
+      if (escaped) {
+        segment.write(character);
+        escaped = false;
+      } else if (character == r'\') {
+        segment.write(character);
+        escaped = true;
+      } else if (character == ';') {
+        flushSegment();
+        output.write(';');
+      } else {
+        segment.write(character);
+      }
+    }
+    flushSegment();
+    return output.toString();
+  }
+
+  return value;
+}
+
+String maskQrContactField(String label, String value) {
+  switch (label.toLowerCase()) {
+    case 'telefone':
+      final digits = value.replaceAll(RegExp(r'\D'), '');
+      if (digits.length <= 2) return '••••';
+      return '•••• ${digits.substring(digits.length - 2)}';
+    case 'e-mail':
+      final separator = value.indexOf('@');
+      if (separator <= 0) return '••••';
+      final local = value.substring(0, separator);
+      final visible = local.isEmpty ? '' : local.substring(0, 1);
+      return '$visible••••${value.substring(separator)}';
+    case 'endereço':
+    case 'observação':
+      return '••••';
+    default:
+      return value;
+  }
+}
+
+bool qrContentContainsSensitiveFields(String value) {
+  final kind = const QrContentInterpreter().interpret(value).kind;
+  return kind == QrContentKind.wifi || kind == QrContentKind.vcard;
+}

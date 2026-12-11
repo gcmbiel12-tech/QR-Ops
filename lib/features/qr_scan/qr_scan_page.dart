@@ -7,7 +7,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
@@ -55,8 +54,6 @@ class QrScanPage extends StatefulWidget {
 
 class _QrScanPageState extends State<QrScanPage> {
   late final MobileScannerController _controller;
-  final ImagePicker _imagePicker = ImagePicker();
-
   QrScanResult? _result;
   QrScanResult? _pendingCameraResult;
   List<QrPdfDecodeResult> _pdfResults = [];
@@ -75,11 +72,6 @@ class _QrScanPageState extends State<QrScanPage> {
   bool get _usesTestPreview => widget.previewBuilder != null;
 
   bool get _supportsCamera =>
-      kIsWeb ||
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
-
-  bool get _supportsImageAnalysis =>
       kIsWeb ||
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
@@ -264,70 +256,94 @@ class _QrScanPageState extends State<QrScanPage> {
     _acceptResult(candidate);
   }
 
-  void _acceptCapture(BarcodeCapture capture, {bool fromImage = false}) {
-    for (final barcode in capture.barcodes) {
-      final value = barcode.rawValue;
-      if (value == null || value.isEmpty) continue;
-
-      _acceptResult(
-        QrScanResult(value: value, format: _formatLabel(barcode.format)),
-        fromImage: fromImage,
-      );
-      return;
-    }
-  }
-
-  Future<void> _pickImageAndScan() async {
+  Future<void> _pickFileAndScan() async {
     if (!mounted || !widget.isActive || _hasRead || _isStarting) return;
 
     try {
-      final image = await _imagePicker.pickImage(source: ImageSource.gallery);
-      if (!mounted || image == null || !widget.isActive) return;
+      final selection = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const [
+          'png',
+          'jpg',
+          'jpeg',
+          'webp',
+          'bmp',
+          'gif',
+          if (kIsWeb) 'pdf',
+        ],
+      );
+      if (!mounted || selection.isEmpty || !widget.isActive) return;
+      final file = selection.single;
+      await _processFileBytes(
+        file.name,
+        await file.readAsBytes(),
+        path: file.path,
+      );
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _isStarting = false;
+        _errorMessage = 'Não foi possível abrir o arquivo selecionado.';
+      });
+    }
+  }
 
+  Future<void> _processFileBytes(
+    String name,
+    Uint8List bytes, {
+    String? path,
+  }) async {
+    if (!mounted || !widget.isActive) return;
+    if (bytes.isEmpty) {
+      setState(() => _errorMessage = 'O arquivo selecionado está vazio.');
+      return;
+    }
+
+    final isPdf = name.toLowerCase().endsWith('.pdf');
+    if (!isPdf && bytes.length > maxQrImageBytes) {
+      setState(() {
+        _isStarting = false;
+        _errorMessage = 'A imagem excede o limite de 20 MB.';
+      });
+      return;
+    }
+
+    if (!isPdf) {
       setState(() {
         _errorMessage = null;
         _isStarting = true;
       });
 
-      if (kIsWeb) {
-        await _scanQrFromImageBytes(await image.readAsBytes());
-        return;
+      if (!kIsWeb && _supportsCamera && path != null) {
+        try {
+          final capture = await _controller.analyzeImage(path);
+          if (!mounted || !widget.isActive) return;
+          if (capture == null ||
+              capture.barcodes.every(
+                (item) => item.rawValue == null || item.rawValue!.isEmpty,
+              )) {
+            setState(() {
+              _isStarting = false;
+              _errorMessage = 'Não encontramos um QR Code ou código de barras nessa imagem. Tente outra imagem mais nítida.';
+            });
+            return;
+          }
+          setState(() => _isStarting = false);
+          _acceptCapture(capture, fromImage: true);
+        } on Object {
+          if (!mounted) return;
+          setState(() {
+            _isStarting = false;
+            _errorMessage =
+                'Não foi possível ler essa imagem. Tente outro arquivo.';
+          });
+        }
+      } else {
+        await _scanQrFromImageBytes(bytes);
       }
-
-      if (!_supportsImageAnalysis) {
-        throw UnsupportedError(
-          'Image analysis is not supported on this platform.',
-        );
-      }
-
-      final capture = await _controller.analyzeImage(image.path);
-      if (!mounted || !widget.isActive) return;
-      if (capture == null ||
-          capture.barcodes.every(
-            (item) => item.rawValue == null || item.rawValue!.isEmpty,
-          )) {
-        setState(() {
-          _isStarting = false;
-          _errorMessage = 'Não encontramos um QR Code ou código de barras nessa imagem. Tente outra imagem mais nítida.';
-        });
-        return;
-      }
-
-      setState(() => _isStarting = false);
-      _acceptCapture(capture, fromImage: true);
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _isStarting = false;
-        _errorMessage = error is UnsupportedError
-            ? 'A leitura de imagens não é suportada nesta plataforma.'
-            : 'Não foi possível ler essa imagem. Use PNG, JPG ou WebP e tente novamente.';
-      });
+      return;
     }
-  }
 
-  Future<void> _pickPdfAndScan() async {
-    if (!mounted || !widget.isActive || _hasRead || _isStarting) return;
     if (!kIsWeb) {
       setState(() {
         _errorMessage =
@@ -336,22 +352,12 @@ class _QrScanPageState extends State<QrScanPage> {
       return;
     }
 
-    try {
-      final selection = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['pdf'],
-      );
-      if (!mounted || selection.isEmpty || !widget.isActive) return;
-      final bytes = await selection.single.readAsBytes();
-      if (bytes.isEmpty) {
-        setState(() => _errorMessage = 'O PDF selecionado está vazio.');
-        return;
-      }
+    setState(() {
+      _errorMessage = null;
+      _isStarting = true;
+    });
 
-      setState(() {
-        _errorMessage = null;
-        _isStarting = true;
-      });
+    try {
       final results = await decodeQrFromPdfBytes(bytes);
       if (!mounted || !widget.isActive) return;
 
@@ -365,7 +371,7 @@ class _QrScanPageState extends State<QrScanPage> {
 
       setState(() {
         _pdfResults = results;
-        _pdfFileName = selection.single.name;
+        _pdfFileName = name;
       });
       _acceptResult(
         QrScanResult(value: results.first.value, format: 'QR Code'),
@@ -398,33 +404,44 @@ class _QrScanPageState extends State<QrScanPage> {
           name.endsWith('.jpeg') ||
           name.endsWith('.webp') ||
           name.endsWith('.bmp') ||
-          name.endsWith('.gif');
+          name.endsWith('.gif') ||
+          (kIsWeb && name.endsWith('.pdf'));
     });
-    final imageFile = files.isEmpty ? null : files.first;
+    final selectedFile = files.isEmpty ? null : files.first;
 
-    if (imageFile == null) {
+    setState(() => _isDraggingImage = false);
+    if (selectedFile == null) {
       setState(() {
-        _isDraggingImage = false;
-        _errorMessage = 'Arraste um arquivo de imagem (PNG, JPG ou WebP).';
+        _errorMessage = kIsWeb
+            ? 'Envie uma imagem ou PDF.'
+            : 'Envie uma imagem (PNG, JPG ou WebP).';
       });
       return;
     }
 
-    setState(() {
-      _isDraggingImage = false;
-      _errorMessage = null;
-      _isStarting = true;
-    });
-
     try {
-      await _scanQrFromImageBytes(await imageFile.readAsBytes());
+      await _processFileBytes(
+        selectedFile.name,
+        await selectedFile.readAsBytes(),
+      );
     } on Object {
       if (!mounted) return;
       setState(() {
         _isStarting = false;
-        _errorMessage =
-            'Não foi possível ler essa imagem. Tente outro arquivo.';
+        _errorMessage = 'Não foi possível processar esse arquivo.';
       });
+    }
+  }
+
+  void _acceptCapture(BarcodeCapture capture, {bool fromImage = false}) {
+    for (final barcode in capture.barcodes) {
+      final value = barcode.rawValue;
+      if (value == null || value.isEmpty) continue;
+      _acceptResult(
+        QrScanResult(value: value, format: _formatLabel(barcode.format)),
+        fromImage: fromImage,
+      );
+      return;
     }
   }
 
@@ -770,6 +787,8 @@ class _QrScanPageState extends State<QrScanPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _buildDropZone(),
+                        const SizedBox(height: 12),
+                        _buildPreview(),
                         if (_isStarting) ...[
                           const SizedBox(height: 12),
                           const Center(
@@ -887,7 +906,9 @@ class _QrScanPageState extends State<QrScanPage> {
                                                 ),
                                                 const SizedBox(height: 4),
                                                 SelectableText(
-                                                  _pdfResults[index].value,
+                                                  _maskedQrDisplayValue(
+                                                    _pdfResults[index].value,
+                                                  ),
                                                   key: ValueKey(
                                                     'qr-pdf-result-$index',
                                                   ),
@@ -896,7 +917,12 @@ class _QrScanPageState extends State<QrScanPage> {
                                             ),
                                           ),
                                           IconButton(
-                                            tooltip: 'Copiar conteúdo',
+                                            tooltip:
+                                                _hasMaskedQrContent(
+                                                  _pdfResults[index].value,
+                                                )
+                                                ? 'Copiar conteúdo completo'
+                                                : 'Copiar conteúdo',
                                             onPressed: () => Clipboard.setData(
                                               ClipboardData(
                                                 text: _pdfResults[index].value,
@@ -938,33 +964,6 @@ class _QrScanPageState extends State<QrScanPage> {
                           ),
                           const SizedBox(height: 8),
                           _buildCameraActions(),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              OutlinedButton.icon(
-                                key: const ValueKey('qr-scan-pick-image'),
-                                onPressed: _isStarting
-                                    ? null
-                                    : _pickImageAndScan,
-                                icon: const Icon(Icons.image_outlined),
-                                label: const Text('Ler de uma imagem'),
-                              ),
-                              if (kIsWeb)
-                                OutlinedButton.icon(
-                                  key: const ValueKey('qr-scan-pick-pdf'),
-                                  onPressed: _isStarting
-                                      ? null
-                                      : _pickPdfAndScan,
-                                  icon: const Icon(
-                                    Icons.picture_as_pdf_outlined,
-                                  ),
-                                  label: const Text('Ler de um PDF'),
-                                ),
-                            ],
-                          ),
                         ],
                       ],
                     ),
@@ -982,60 +981,88 @@ class _QrScanPageState extends State<QrScanPage> {
     if (!kIsWeb) return const SizedBox.shrink();
 
     return Text(
-      'No computador, selecione ou arraste uma imagem. Para usar a câmera, permita o acesso.',
+      'Envie uma imagem ou PDF, ou permita o acesso à câmera para fazer a leitura.',
       key: const ValueKey('qr-scan-web-permission-hint'),
       style: textTheme.bodySmall,
     );
   }
 
   Widget _buildDropZone() {
-    if (!_supportsFileDrop) return _buildPreview();
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
-    return DropTarget(
-      enable: widget.isActive && !_hasRead,
-      onDragEntered: (_) => setState(() => _isDraggingImage = true),
-      onDragExited: (_) => setState(() => _isDraggingImage = false),
-      onDragDone: _handleDroppedFiles,
-      child: Stack(
-        children: [
-          _buildPreview(),
-          if (_isDraggingImage)
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primary
-                      .withValues(alpha: 0.88),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.onPrimary,
-                    width: 2,
+    Widget uploadArea = InkWell(
+      key: const ValueKey('qr-scan-file-upload'),
+      onTap: _isStarting || _hasRead ? null : _pickFileAndScan,
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        height: 76,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: _isDraggingImage
+              ? colorScheme.primaryContainer
+              : colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: _isDraggingImage
+                ? colorScheme.primary
+                : colorScheme.outlineVariant,
+            width: _isDraggingImage ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              _isDraggingImage
+                  ? Icons.file_download_done_outlined
+                  : Icons.upload_file_outlined,
+              color: colorScheme.primary,
+              size: 28,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _isDraggingImage
+                        ? 'Solte o arquivo para iniciar'
+                        : kIsWeb
+                        ? 'Enviar imagem ou PDF'
+                        : 'Enviar imagem',
+                    style: theme.textTheme.titleSmall,
                   ),
-                ),
-                child: const Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.file_download_outlined,
-                        size: 44,
-                        color: Colors.white,
-                      ),
-                      SizedBox(height: 8),
-                      Text(
-                        'Solte a imagem aqui',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  const SizedBox(height: 2),
+                  Text(
+                    'Arraste aqui ou toque para selecionar',
+                    style: theme.textTheme.bodySmall,
                   ),
-                ),
+                ],
               ),
             ),
-        ],
+            Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant),
+          ],
+        ),
       ),
     );
+
+    if (_supportsFileDrop) {
+      uploadArea = DropTarget(
+        enable: widget.isActive && !_hasRead && !_isStarting,
+        onDragEntered: (_) {
+          if (mounted) setState(() => _isDraggingImage = true);
+        },
+        onDragExited: (_) {
+          if (mounted) setState(() => _isDraggingImage = false);
+        },
+        onDragDone: _handleDroppedFiles,
+        child: uploadArea,
+      );
+    }
+
+    return uploadArea;
   }
 
   Widget _buildPreview() {
@@ -1233,6 +1260,126 @@ class _QrScanPageState extends State<QrScanPage> {
   }
 }
 
+String _maskedQrDisplayValue(String value) {
+  if (value.startsWith('WIFI:')) {
+    final body = value.substring(5);
+    final output = StringBuffer('WIFI:');
+    var segmentStart = 0;
+    var escaped = false;
+    for (var index = 0; index < body.length; index++) {
+      final character = body[index];
+      if (escaped) {
+        escaped = false;
+      } else if (character == '\\') {
+        escaped = true;
+      } else if (character == ';') {
+        final segment = body.substring(segmentStart, index);
+        output
+          ..write(segment.startsWith('P:') ? 'P:••••' : segment)
+          ..write(';');
+        segmentStart = index + 1;
+      }
+    }
+    final lastSegment = body.substring(segmentStart);
+    output.write(lastSegment.startsWith('P:') ? 'P:••••' : lastSegment);
+    return output.toString();
+  }
+  if (value.toUpperCase().startsWith('BEGIN:VCARD')) {
+    return value
+        .split(RegExp(r'\r?\n'))
+        .map((line) {
+          final separator = line.indexOf(':');
+          if (separator <= 0) return line;
+          final property = line
+              .substring(0, separator)
+              .split(';')
+              .first
+              .toUpperCase();
+          final label = switch (property) {
+            'TEL' => 'Telefone',
+            'EMAIL' => 'E-mail',
+            'ADR' => 'Endereço',
+            'NOTE' => 'Observação',
+            _ => null,
+          };
+          if (label == null) return line;
+          return '${line.substring(0, separator + 1)}${_maskContactValue(label, line.substring(separator + 1))}';
+        })
+        .join('\n');
+  }
+  if (value.toUpperCase().startsWith('MECARD:')) {
+    final body = value.substring(value.indexOf(':') + 1);
+    final output = StringBuffer('MECARD:');
+    final segment = StringBuffer();
+    var escaped = false;
+    void flushSegment() {
+      final part = segment.toString();
+      final separator = part.indexOf(':');
+      if (separator <= 0) {
+        output.write(part);
+      } else {
+        final key = part.substring(0, separator).toUpperCase();
+        final label = switch (key) {
+          'TEL' => 'Telefone',
+          'EMAIL' => 'E-mail',
+          'ADR' => 'Endereço',
+          'NOTE' => 'Observação',
+          _ => null,
+        };
+        output.write(
+          label == null
+              ? part
+              : '${part.substring(0, separator + 1)}${_maskContactValue(label, part.substring(separator + 1))}',
+        );
+      }
+      segment.clear();
+    }
+
+    for (final character in body.split('')) {
+      if (escaped) {
+        segment.write(character);
+        escaped = false;
+      } else if (character == '\\') {
+        segment.write(character);
+        escaped = true;
+      } else if (character == ';') {
+        flushSegment();
+        output.write(';');
+      } else {
+        segment.write(character);
+      }
+    }
+    flushSegment();
+    return output.toString();
+  }
+  return value;
+}
+
+String _maskContactValue(String label, String value) {
+  switch (label.toLowerCase()) {
+    case 'telefone':
+      final digits = value.replaceAll(RegExp(r'\D'), '');
+      if (digits.length <= 2) return '••••';
+      return '•••• ${digits.substring(digits.length - 2)}';
+    case 'e-mail':
+      final separator = value.indexOf('@');
+      if (separator <= 0) return '••••';
+      final local = value.substring(0, separator);
+      final visible = local.isEmpty ? '' : local.substring(0, 1);
+      return '$visible••••${value.substring(separator)}';
+    case 'endereço':
+    case 'observação':
+      return '••••';
+    default:
+      return value;
+  }
+}
+
+bool _hasMaskedQrContent(String value) {
+  final kind = const QrContentInterpreter().interpret(value).kind;
+  return kind == QrContentKind.wifi || kind == QrContentKind.vcard;
+}
+
 class _ResultCard extends StatelessWidget {
   const _ResultCard({
     required this.result,
@@ -1316,9 +1463,11 @@ class _ResultCard extends StatelessWidget {
             ],
             if (interpretation.kind == QrContentKind.vcard)
               for (final entry in interpretation.fields.entries)
-                Text('${entry.key}: ${entry.value}'),
+                Text(
+                  '${entry.key}: ${_maskContactValue(entry.key, entry.value)}',
+                ),
             SelectableText(
-              result.value,
+              _maskedQrDisplayValue(result.value),
               key: const ValueKey('qr-scan-result-value'),
               onTap: uri == null ? null : () => onOpenUrl(uri),
               style: uri == null
@@ -1364,7 +1513,11 @@ class _ResultCard extends StatelessWidget {
                   key: const ValueKey('qr-scan-copy'),
                   onPressed: onCopy,
                   icon: const Icon(Icons.copy_rounded),
-                  label: const Text('Copiar'),
+                  label: Text(
+                    _hasMaskedQrContent(result.value)
+                        ? 'Copiar conteúdo completo'
+                        : 'Copiar',
+                  ),
                 ),
               ],
             ),

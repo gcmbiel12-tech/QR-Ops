@@ -82,6 +82,29 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
     }
   }
 
+  Future<void> _toggleTorch() async {
+    if (!_running || _controller.value.torchState == TorchState.unavailable) {
+      return;
+    }
+    try {
+      await _controller.toggleTorch();
+      if (mounted) {
+        setState(() {
+          _message = _controller.value.torchState == TorchState.on
+              ? 'Lanterna ligada.'
+              : 'Lanterna desligada.';
+        });
+      }
+    } on Object {
+      if (mounted) {
+        setState(
+          () => _message =
+              'Não foi possível alterar a lanterna neste dispositivo.',
+        );
+      }
+    }
+  }
+
   void _capturePending() {
     final value = _pendingValue;
     if (!_running || _finished || value == null) return;
@@ -342,7 +365,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                                     const Positioned(
                                       top: 12,
                                       left: 12,
-                                      right: 12,
+                                      right: 56,
                                       child: Center(
                                         child: Chip(
                                           avatar: Icon(
@@ -350,6 +373,32 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                                             size: 18,
                                           ),
                                           label: Text('QR Code enquadrado'),
+                                        ),
+                                      ),
+                                    ),
+                                  if (_running)
+                                    Positioned(
+                                      top: 8,
+                                      right: 8,
+                                      child: IconButton.filledTonal(
+                                        key: const ValueKey(
+                                          'qr-batch-scan-torch',
+                                        ),
+                                        tooltip:
+                                            _controller.value.torchState ==
+                                                TorchState.on
+                                            ? 'Desligar lanterna'
+                                            : 'Ligar lanterna',
+                                        onPressed:
+                                            _controller.value.torchState ==
+                                                TorchState.unavailable
+                                            ? null
+                                            : _toggleTorch,
+                                        icon: Icon(
+                                          _controller.value.torchState ==
+                                                  TorchState.on
+                                              ? Icons.flashlight_on
+                                              : Icons.flashlight_off,
                                         ),
                                       ),
                                     ),
@@ -533,6 +582,15 @@ class _BatchScanReticlePainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(12)),
       border,
+    );
+    final guideLine = Paint()
+      ..color = Colors.redAccent
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(rect.left + 10, rect.center.dy),
+      Offset(rect.right - 10, rect.center.dy),
+      guideLine,
     );
     final cornerPaint = Paint()
       ..color = Colors.greenAccent

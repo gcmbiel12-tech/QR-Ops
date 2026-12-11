@@ -6,6 +6,18 @@ import 'package:qr_ops/domain/qr_record.dart';
 import 'package:qr_ops/domain/qr_record_repository.dart';
 
 void main() {
+  testWidgets('shows image upload on platforms without PDF scanning', (
+    tester,
+  ) async {
+    _setLargeTestViewport(tester);
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('qr-scan-file-upload')), findsOneWidget);
+    expect(find.text('Enviar imagem'), findsOneWidget);
+    expect(find.text('Enviar imagem ou PDF'), findsNothing);
+  });
   testWidgets('opens a valid HTTP URL and still copies its exact content', (
     tester,
   ) async {
@@ -51,6 +63,93 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('qr-scan-copy')));
     await tester.pumpAndSettle();
     expect(copied, [value]);
+  });
+
+  testWidgets('masks Wi-Fi passwords on screen but copies the full value', (
+    tester,
+  ) async {
+    _setLargeTestViewport(tester);
+    const wifiValue = r'WIFI:T:WPA;S:Rede;P:senha\;forte;H:false;;';
+    final copied = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add(
+          (call.arguments as Map<Object?, Object?>)['text']! as String,
+        );
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('fake-scan-wifi')));
+    await tester.pumpAndSettle();
+
+    final result = tester.widget<SelectableText>(
+      find.byKey(const ValueKey('qr-scan-result-value')),
+    );
+    expect(result.data, 'WIFI:T:WPA;S:Rede;P:••••;H:false;;');
+    expect(find.text('senha'), findsNothing);
+    expect(find.text('Copiar conteúdo completo'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('qr-scan-copy')));
+    await tester.pumpAndSettle();
+    expect(copied, [wifiValue]);
+  });
+
+  testWidgets('masks personal contact fields but copies the full vCard', (
+    tester,
+  ) async {
+    _setLargeTestViewport(tester);
+    const vcard = '''BEGIN:VCARD
+VERSION:3.0
+FN:Maria Silva
+TEL;TYPE=CELL:+55 11 99999-1234
+EMAIL;TYPE=INTERNET:maria.silva@example.com
+ADR:Rua das Flores
+NOTE:Informação privada
+END:VCARD''';
+    final copied = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add(
+          (call.arguments as Map<Object?, Object?>)['text']! as String,
+        );
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await tester.pumpWidget(_testApp());
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('fake-scan-vcard')));
+    await tester.tap(find.byKey(const ValueKey('fake-scan-vcard')));
+    await tester.pumpAndSettle();
+
+    final result = tester.widget<SelectableText>(
+      find.byKey(const ValueKey('qr-scan-result-value')),
+    );
+    expect(result.data, contains('TEL;TYPE=CELL:•••• 34'));
+    expect(result.data, contains('EMAIL;TYPE=INTERNET:m••••@example.com'));
+    expect(result.data, contains('ADR:••••'));
+    expect(result.data, contains('NOTE:••••'));
+    expect(result.data, contains('FN:Maria Silva'));
+    expect(find.textContaining('+55 11 99999-1234'), findsNothing);
+    expect(find.textContaining('maria.silva@example.com'), findsNothing);
+    expect(find.text('Copiar conteúdo completo'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('qr-scan-copy')));
+    await tester.pumpAndSettle();
+    expect(copied, [vcard]);
   });
 
   testWidgets('does not make ordinary text actionable as a link', (
@@ -229,6 +328,7 @@ void main() {
     await tester.pumpWidget(_testApp());
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.byKey(const ValueKey('fake-camera-error')));
     await tester.tap(find.byKey(const ValueKey('fake-camera-error')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('qr-scan-error')), findsOneWidget);
@@ -264,59 +364,88 @@ Widget _testApp({
       onRecordRead: onRecordRead,
       previewBuilder: (context, onResult, onError) => ColoredBox(
         color: Colors.black12,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            TextButton(
-              key: const ValueKey('fake-scan-twice'),
-              onPressed: () {
-                const first = QrScanResult(
-                  value: '5901234123457',
-                  format: 'EAN-13',
-                );
-                onResult(first);
-                onResult(
-                  const QrScanResult(value: 'duplicate', format: 'EAN-13'),
-                );
-              },
-              child: const Text('Emitir duas detecções'),
-            ),
-            TextButton(
-              key: const ValueKey('fake-scan-url'),
-              onPressed: () => onResult(
-                const QrScanResult(
-                  value: 'https://example.com/rota?q=setor%201#inicio',
-                  format: 'QR Code',
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              TextButton(
+                key: const ValueKey('fake-scan-twice'),
+                onPressed: () {
+                  const first = QrScanResult(
+                    value: '5901234123457',
+                    format: 'EAN-13',
+                  );
+                  onResult(first);
+                  onResult(
+                    const QrScanResult(value: 'duplicate', format: 'EAN-13'),
+                  );
+                },
+                child: const Text('Emitir duas detecções'),
+              ),
+              TextButton(
+                key: const ValueKey('fake-scan-url'),
+                onPressed: () => onResult(
+                  const QrScanResult(
+                    value: 'https://example.com/rota?q=setor%201#inicio',
+                    format: 'QR Code',
+                  ),
                 ),
+                child: const Text('Emitir URL'),
               ),
-              child: const Text('Emitir URL'),
-            ),
-            TextButton(
-              key: const ValueKey('fake-scan-once'),
-              onPressed: () => onResult(
-                const QrScanResult(value: 'ID-2', format: 'Code 128'),
-              ),
-              child: const Text('Emitir detecção'),
-            ),
-            TextButton(
-              key: const ValueKey('fake-scan-domain'),
-              onPressed: () => onResult(
-                const QrScanResult(
-                  value: 'exemplo.com/rota',
-                  format: 'QR Code',
+              TextButton(
+                key: const ValueKey('fake-scan-once'),
+                onPressed: () => onResult(
+                  const QrScanResult(value: 'ID-2', format: 'Code 128'),
                 ),
+                child: const Text('Emitir detecção'),
               ),
-              child: const Text('Emitir domínio'),
-            ),
-            TextButton(
-              key: const ValueKey('fake-camera-error'),
-              onPressed: () => onError(
-                'O acesso à câmera foi negado. Permita o acesso à câmera '
-                'nas configurações e tente novamente.',
+              TextButton(
+                key: const ValueKey('fake-scan-domain'),
+                onPressed: () => onResult(
+                  const QrScanResult(
+                    value: 'exemplo.com/rota',
+                    format: 'QR Code',
+                  ),
+                ),
+                child: const Text('Emitir domínio'),
               ),
-              child: const Text('Emitir erro'),
-            ),
-          ],
+              TextButton(
+                key: const ValueKey('fake-scan-wifi'),
+                onPressed: () => onResult(
+                  const QrScanResult(
+                    value: r'WIFI:T:WPA;S:Rede;P:senha\;forte;H:false;;',
+                    format: 'QR Code',
+                  ),
+                ),
+                child: const Text('Emitir Wi-Fi'),
+              ),
+              TextButton(
+                key: const ValueKey('fake-scan-vcard'),
+                onPressed: () => onResult(
+                  const QrScanResult(
+                    value: '''BEGIN:VCARD
+VERSION:3.0
+FN:Maria Silva
+TEL;TYPE=CELL:+55 11 99999-1234
+EMAIL;TYPE=INTERNET:maria.silva@example.com
+ADR:Rua das Flores
+NOTE:Informação privada
+END:VCARD''',
+                    format: 'QR Code',
+                  ),
+                ),
+                child: const Text('Emitir contato'),
+              ),
+              TextButton(
+                key: const ValueKey('fake-camera-error'),
+                onPressed: () => onError(
+                  'O acesso à câmera foi negado. Permita o acesso à câmera '
+                  'nas configurações e tente novamente.',
+                ),
+                child: const Text('Emitir erro'),
+              ),
+            ],
+          ),
         ),
       ),
     ),

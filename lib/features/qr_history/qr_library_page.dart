@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
 import '../qr_create/qr_batch_export_service.dart';
@@ -131,7 +132,7 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                   style: Theme.of(dialogContext).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 4),
-                SelectableText(record.content),
+                SelectableText(maskQrContentForDisplay(record.content)),
                 const SizedBox(height: 8),
                 Text(
                   'Tipo: ${record.contentType.toUpperCase()}',
@@ -152,7 +153,11 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
               _copy(record);
             },
             icon: const Icon(Icons.copy_rounded),
-            label: const Text('Copiar'),
+            label: Text(
+              qrContentContainsSensitiveFields(record.content)
+                  ? 'Copiar conteúdo completo'
+                  : 'Copiar',
+            ),
           ),
           FilledButton.icon(
             onPressed: () {
@@ -697,7 +702,9 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                                     ),
                                     title: Text(
                                       record.name.trim().isEmpty
-                                          ? record.content
+                                          ? maskQrContentForDisplay(
+                                              record.content,
+                                            )
                                           : record.name,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
