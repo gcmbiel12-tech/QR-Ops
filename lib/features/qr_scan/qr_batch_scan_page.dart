@@ -40,7 +40,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
     _controller = MobileScannerController(
       autoStart: false,
       detectionSpeed: DetectionSpeed.normal,
-      formats: const [BarcodeFormat.qrCode],
+      // Lista vazia habilita todos os formatos suportados pelo scanner.
     );
   }
 
