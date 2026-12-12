@@ -23,18 +23,40 @@ class HomePage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: Text(
                         'QR Ops',
-                        style: theme.textTheme.headlineMedium,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          color: colors.primary,
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.8,
+                          height: 1.1,
+                        ),
                       ),
                     ),
                     OutlinedButton.icon(
                       key: const ValueKey('home-account-button'),
                       onPressed: onAccountTap,
-                      icon: const Icon(Icons.person_outline),
+                      icon: const Icon(Icons.person_outline, size: 19),
                       label: const Text('Conta'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.onSurface,
+                        backgroundColor: colors.surfaceContainerHighest,
+                        side: BorderSide(color: colors.outlineVariant),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        textStyle: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ],
                 ),

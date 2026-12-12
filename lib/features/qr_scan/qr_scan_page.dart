@@ -246,6 +246,7 @@ class _QrScanPageState extends State<QrScanPage> {
         _pendingCameraResult = candidate;
         _errorMessage = null;
       });
+      _provideDetectionFeedback();
       return;
     }
   }
@@ -254,6 +255,16 @@ class _QrScanPageState extends State<QrScanPage> {
     final candidate = _pendingCameraResult;
     if (candidate == null || !_cameraEnabled || _hasRead) return;
     _acceptResult(candidate);
+  }
+
+  void _provideDetectionFeedback() {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      return;
+    }
+
+    unawaited(HapticFeedback.mediumImpact().catchError((_) {}));
   }
 
   Future<void> _pickFileAndScan() async {
@@ -1137,12 +1148,15 @@ class _QrScanPageState extends State<QrScanPage> {
                               horizontal: 12,
                               vertical: 8,
                             ),
-                            child: Text(
-                              _pendingCameraResult == null
-                                  ? 'Enquadre o código na área marcada'
-                                  : 'Código detectado. Toque em Capturar QR Code.',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _pendingCameraResult == null
+                                    ? 'Enquadre o código na área marcada'
+                                    : 'Código identificado. Toque em Capturar.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white),
+                              ),
                             ),
                           ),
                         ),
@@ -1227,8 +1241,8 @@ class _QrScanPageState extends State<QrScanPage> {
                 icon: const Icon(Icons.camera_alt_rounded),
                 label: Text(
                   _pendingCameraResult == null
-                      ? 'Enquadre um QR Code'
-                      : 'Capturar QR Code',
+                      ? 'Enquadre um código'
+                      : 'Capturar código',
                 ),
               ),
             if (_cameraEnabled && !_usesTestPreview && cameraCount > 1)
