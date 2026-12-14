@@ -5,7 +5,7 @@ Este procedimento é exclusivo para o Supabase LOCAL. Não execute os exemplos a
 ## Pré-requisitos
 
 1. Inicie a stack local com `npx supabase start`.
-2. Confirme que a migration `20261213181618_create_user_entitlements.sql` aparece como aplicada em `npx supabase migration list --local`.
+2. Confirme que a migration `20261214091922_create_user_entitlements.sql` aparece como aplicada em `npx supabase migration list`.
 3. Abra o Supabase Studio local, exibido por `npx supabase status`.
 4. Na área Authentication / Users, crie manualmente dois usuários de teste:
    - um usuário administrador;
