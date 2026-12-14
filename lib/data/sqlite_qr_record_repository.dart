@@ -333,8 +333,9 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
     required String ownerId,
   }) async {
     final owner = ownerId.trim();
-    if (owner.isEmpty)
+    if (owner.isEmpty) {
       throw StateError('A sessão é necessária para aplicar dados remotos.');
+    }
     await _database.transaction((txn) async {
       final rows = await txn.query(
         'qr_records',
@@ -370,8 +371,9 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
     required String ownerId,
   }) async {
     final owner = ownerId.trim();
-    if (owner.isEmpty)
+    if (owner.isEmpty) {
       throw StateError('A sessão é necessária para aplicar dados remotos.');
+    }
     await _database.transaction((txn) async {
       final rows = await txn.query(
         'qr_records',
@@ -421,6 +423,8 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
     'content': record.content,
     'name': record.name,
     'description': record.description,
+    'is_favorite': record.isFavorite ? 1 : 0,
+    'category': record.category,
     'created_at_ms': record.createdAt.toUtc().millisecondsSinceEpoch,
     'revision': record.revision,
   };
@@ -438,6 +442,8 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
       a.content == b.content &&
       a.name == b.name &&
       a.description == b.description &&
+      a.isFavorite == b.isFavorite &&
+      a.category == b.category &&
       a.createdAt.toUtc().millisecondsSinceEpoch ==
           b.createdAt.toUtc().millisecondsSinceEpoch;
 
@@ -458,6 +464,8 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
       content: row['content']! as String,
       name: row['name'] as String? ?? '',
       description: row['description'] as String? ?? '',
+      isFavorite: (row['is_favorite'] as int? ?? 0) == 1,
+      category: row['category'] as String? ?? '',
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         row['created_at_ms']! as int,
         isUtc: true,

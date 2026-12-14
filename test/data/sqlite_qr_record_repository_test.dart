@@ -55,6 +55,42 @@ void main() {
     },
   );
 
+  test(
+    'stores a duplicated QR as a new record with the same payload metadata',
+    () async {
+      final original = await repository.insert(
+        QrRecord.created(
+          content: 'https://example.com/original',
+          contentType: 'url',
+          name: 'Site principal',
+          description: 'Endereço institucional',
+          category: 'Trabalho',
+        ),
+      );
+      final copy = await repository.insert(
+        QrRecord.created(
+          content: original.content,
+          contentType: original.contentType,
+          name: '${original.name} (cópia)',
+          description: original.description,
+          category: original.category,
+        ),
+      );
+
+      expect(copy.id, isNot(original.id));
+      expect(copy.content, original.content);
+      expect(copy.contentType, original.contentType);
+      expect(copy.name, 'Site principal (cópia)');
+      expect(copy.description, original.description);
+      expect(copy.category, original.category);
+      expect(copy.isFavorite, isFalse);
+      final unchangedOriginal = await repository.findById(original.id);
+      expect(unchangedOriginal?.content, original.content);
+      expect(unchangedOriginal?.name, original.name);
+      expect(unchangedOriginal?.category, original.category);
+    },
+  );
+
   test('lists newest records first and applies the requested limit', () async {
     await repository.insert(
       QrRecord.created(
@@ -140,6 +176,8 @@ void main() {
       content: original.content,
       name: 'New name',
       description: 'New description',
+      isFavorite: true,
+      category: 'Trabalho',
       createdAt: original.createdAt,
     );
     expect(await repository.updateById(updated), isTrue);
@@ -147,6 +185,8 @@ void main() {
     expect(loaded?.content, 'https://example.org');
     expect(loaded?.name, 'New name');
     expect(loaded?.description, 'New description');
+    expect(loaded?.isFavorite, isTrue);
+    expect(loaded?.category, 'Trabalho');
   });
   test(
     'retention removes only read records strictly older than seven days',
@@ -211,6 +251,8 @@ void main() {
         contentType: record.contentType,
         content: record.content,
         name: 'updated metadata',
+        isFavorite: true,
+        category: 'Sincronizado',
         createdAt: record.createdAt,
         revision: record.revision,
       );
@@ -225,6 +267,8 @@ void main() {
         QrSyncMutationType.delete,
       ]);
       expect(pending.map((item) => item.baseRevision), [null, 1, 2]);
+      expect(pending[1].record?.isFavorite, isTrue);
+      expect(pending[1].record?.category, 'Sincronizado');
       expect(await outbox.pendingForOwner('user-b'), isEmpty);
 
       final reopenedOutbox = SqliteQrSyncOutbox(database);

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:idb_shim/idb.dart';
-import 'package:idb_shim/idb_browser.dart' show idbFactoryBrowser;
+import 'package:idb_shim/idb_client_memory.dart' show idbFactoryMemory;
 import 'package:qr_ops/data/indexed_db_qr_record_repository.dart';
 import 'package:qr_ops/data/indexed_db_qr_sync_outbox.dart';
 import 'package:qr_ops/domain/qr_record.dart';
@@ -14,7 +14,7 @@ void main() {
   setUp(() {
     databaseName = 'qr_ops_test_${DateTime.now().microsecondsSinceEpoch}';
     repository = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
     );
   });
@@ -61,13 +61,74 @@ void main() {
     await expectLater(repository.listLatest(limit: 0), throwsArgumentError);
   });
 
+  test('adds the chronological index when upgrading an existing version 4 database', () async {
+    final legacy = await idbFactoryMemory.open(
+      databaseName,
+      version: 4,
+      onUpgradeNeeded: (event) {
+        event.database.createObjectStore('qr_records', keyPath: 'id');
+        event.database.createObjectStore(
+          'qr_sync_outbox',
+          keyPath: 'storage_key',
+        );
+      },
+    );
+    final transaction = legacy.transaction('qr_records', idbModeReadWrite);
+    final store = transaction.objectStore('qr_records');
+    await store.add({
+      'id': 'older',
+      'owner_id': null,
+      'operation_type': 'create',
+      'symbology': 'qr',
+      'content_type': 'text',
+      'content': 'oldest',
+      'name': '',
+      'description': '',
+      'created_at_ms': 100,
+      'revision': 0,
+    });
+    await store.add({
+      'id': 'newer',
+      'owner_id': null,
+      'operation_type': 'create',
+      'symbology': 'qr',
+      'content_type': 'text',
+      'content': 'newest',
+      'name': '',
+      'description': '',
+      'created_at_ms': 200,
+      'revision': 0,
+    });
+    await transaction.completed;
+    legacy.close();
+
+    expect((await repository.listLatest(limit: 1)).single.content, 'newest');
+  });
+
+  test(
+    'creates the shared indexed schema when the sync outbox opens first',
+    () async {
+      final outbox = IndexedDbQrSyncOutbox(
+        factory: idbFactoryMemory,
+        databaseName: databaseName,
+      );
+      expect(await outbox.pendingForOwner('user-a'), isEmpty);
+
+      final record = await repository.insert(
+        QrRecord.created(content: 'schema opened by outbox'),
+      );
+      expect((await repository.listLatest()).single.id, record.id);
+      await outbox.close();
+    },
+  );
+
   test('persists across repository and database re-opening', () async {
     final record = await repository.insert(
       QrRecord.created(content: 'permanece após recarregar'),
     );
     await repository.close();
     repository = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
     );
 
@@ -154,12 +215,12 @@ void main() {
   test('persists ordered owner-scoped sync mutations in IndexedDB', () async {
     final owner = SyncOwnerContext()..update('user-a');
     repository = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
       syncOwnerContext: owner,
     );
     final outbox = IndexedDbQrSyncOutbox(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
     );
     final record = await repository.insert(
@@ -190,11 +251,11 @@ void main() {
 
     await repository.close();
     repository = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
     );
     final reopenedOutbox = IndexedDbQrSyncOutbox(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
     );
     expect(await reopenedOutbox.pendingForOwner('user-a'), hasLength(3));
@@ -210,7 +271,7 @@ void main() {
     );
     final ownerA = SyncOwnerContext()..update('user-a');
     final accountA = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
       syncOwnerContext: ownerA,
     );
@@ -236,7 +297,7 @@ void main() {
     );
     final ownerB = SyncOwnerContext()..update('user-b');
     final accountB = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
       syncOwnerContext: ownerB,
     );
@@ -265,7 +326,7 @@ void main() {
     );
     final owner = SyncOwnerContext()..update('user-a');
     final account = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
       syncOwnerContext: owner,
     );
@@ -282,7 +343,7 @@ void main() {
   test('does not let another account claim a legacy row queued for the first account', () async {
     final ownerA = SyncOwnerContext()..update('user-a');
     final accountA = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
       syncOwnerContext: ownerA,
     );
@@ -290,7 +351,7 @@ void main() {
       QrRecord.created(content: 'queued for A'),
     );
     await accountA.close();
-    final raw = await idbFactoryBrowser.open(databaseName);
+    final raw = await idbFactoryMemory.open(databaseName);
     final transaction = raw.transaction('qr_records', idbModeReadWrite);
     final store = transaction.objectStore('qr_records');
     final row = Map<Object?, Object?>.from(
@@ -302,7 +363,7 @@ void main() {
 
     final ownerB = SyncOwnerContext()..update('user-b');
     final accountB = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
       syncOwnerContext: ownerB,
     );
@@ -314,7 +375,7 @@ void main() {
     await accountB.close();
 
     final restoredA = IndexedDbQrRecordRepository(
-      factory: idbFactoryBrowser,
+      factory: idbFactoryMemory,
       databaseName: databaseName,
       syncOwnerContext: ownerA,
     );
@@ -407,12 +468,25 @@ class _FailingReadTransaction extends Fake implements Transaction {
 
 class _FailingReadObjectStore extends Fake implements ObjectStore {
   @override
+  Index index(String name) => _FailingReadIndex();
+
+  @override
   Future<List<Object>> getAll([Object? query, int? count]) =>
       Future.error(StateError('IndexedDB read failed'));
 
   @override
   Future<Object?> getObject(Object key) =>
       Future.error(StateError('IndexedDB read failed'));
+}
+
+class _FailingReadIndex extends Fake implements Index {
+  @override
+  Stream<CursorWithValue> openCursor({
+    Object? key,
+    KeyRange? range,
+    String? direction,
+    bool? autoAdvance,
+  }) => Stream.error(StateError('IndexedDB read failed'));
 }
 
 const _storeNameForTest = 'qr_records';

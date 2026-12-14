@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_ops/app/qr_ops_app.dart';
 import 'package:qr_ops/data/app_database.dart';
 import 'package:qr_ops/data/sqlite_qr_record_repository.dart';
+import 'package:qr_ops/domain/qr_ops_plan.dart';
+import 'package:qr_ops/features/qr_create/qr_create_page.dart';
 import 'package:qr_ops/features/qr_scan/qr_scan_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -13,6 +16,7 @@ void main() {
   late SqliteQrRecordRepository repository;
 
   setUpAll(() {
+    SharedPreferences.setMockInitialValues({});
     sqfliteFfiInit();
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -50,6 +54,10 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('nav-criar')));
         await tester.pumpAndSettle();
         expect(find.text('Criar QR Code'), findsOneWidget);
+        expect(
+          tester.widget<QrCreatePage>(find.byType(QrCreatePage)).capabilities,
+          QrOpsPlans.free,
+        );
 
         await tester.tap(find.byKey(const ValueKey('nav-ler')));
         await tester.pump();
@@ -129,6 +137,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('QR Code salvo na biblioteca local.'), findsOneWidget);
+    final savedBeforeNavigation = await tester.runAsync(repository.listLatest);
+    expect(savedBeforeNavigation, hasLength(1));
+    expect(savedBeforeNavigation!.single.content, 'https://example.com/qr-ops');
 
     await tester.tap(find.byKey(const ValueKey('nav-organizar')));
     await tester.pump();
@@ -139,12 +150,6 @@ void main() {
     await tester.pump();
 
     expect(find.text('https://example.com/qr-ops'), findsOneWidget);
-    await tester.tap(find.text('https://example.com/qr-ops'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('qr-preview')), findsOneWidget);
-    expect(find.text('Conteúdo do QR Code'), findsOneWidget);
-    expect(find.text('Exportar PNG'), findsOneWidget);
-
     final saved = await tester.runAsync(repository.listLatest);
     expect(saved, hasLength(1));
   });

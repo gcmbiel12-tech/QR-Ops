@@ -3,6 +3,36 @@ import 'package:qr_ops/domain/qr_record.dart';
 import 'package:qr_ops/domain/qr_sync_contract.dart';
 
 void main() {
+  test('serializes favorites and categories in durable sync payloads', () {
+    final original = _mutation('user-a', 'key-library');
+    final source = original.record!;
+    final enriched = QrRecord(
+      id: source.id,
+      operation: source.operation,
+      symbology: source.symbology,
+      contentType: source.contentType,
+      content: source.content,
+      name: source.name,
+      description: source.description,
+      isFavorite: true,
+      category: 'Trabalho',
+      createdAt: source.createdAt,
+    );
+    final mutation = QrSyncMutation(
+      ownerId: original.ownerId,
+      recordId: original.recordId,
+      idempotencyKey: original.idempotencyKey,
+      type: original.type,
+      changedAt: original.changedAt,
+      record: enriched,
+    );
+
+    final restored = QrSyncMutation.fromStorageMap(mutation.toStorageMap());
+
+    expect(restored.record?.isFavorite, isTrue);
+    expect(restored.record?.category, 'Trabalho');
+  });
+
   test('requires explicit consent and an authenticated owner', () async {
     final coordinator = QrSyncCoordinator(
       outbox: _Outbox([]),

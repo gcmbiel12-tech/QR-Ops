@@ -35,6 +35,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Iniciar leitura'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('qr-batch-scan-pick-image')),
+      findsOneWidget,
+    );
+    expect(find.text('Permitir códigos duplicados'), findsOneWidget);
+    expect(find.byKey(const ValueKey('qr-scanner-zoom-slider')), findsNothing);
     expect(find.text('0 códigos capturados'), findsOneWidget);
     expect(find.textContaining('Leitura ativa.'), findsNothing);
     expect(await tester.runAsync(repository.listLatest), isEmpty);

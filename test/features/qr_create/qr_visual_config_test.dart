@@ -31,6 +31,16 @@ void main() {
   test('plan metadata separates basic and expanded visual capabilities', () {
     expect(QrOpsPlans.free.customVisualColors, isFalse);
     expect(QrOpsPlans.professional.customVisualColors, isTrue);
+    expect(QrOpsPlans.free.customLogo, isFalse);
+    expect(QrOpsPlans.professional.customLogo, isTrue);
+    expect(QrOpsPlans.free.batchCreationLimit, 50);
+    expect(QrOpsPlans.professional.batchCreationLimit, 500);
+    expect(QrOpsPlans.free.pngResolutions, [256, 512, 1024]);
+    expect(QrOpsPlans.professional.pngResolutions, [256, 512, 1024, 2048]);
+    expect(QrOpsPlans.free.monthlyCreationQuota, isNull);
+    expect(QrOpsPlans.free.localHistoryLimit, isNull);
+    expect(QrOpsPlans.free.adFree, isFalse);
+    expect(QrOpsPlans.professional.adFree, isTrue);
     expect(
       QrOpsPlans.free.visualModelIds.length,
       lessThan(QrOpsPlans.professional.visualModelIds.length),
@@ -39,6 +49,12 @@ void main() {
       QrOpsPlans.free.visualPaletteIds.length,
       lessThan(QrOpsPlans.professional.visualPaletteIds.length),
     );
+    for (final model in QrVisualLibrary.models.where(
+      (item) => QrOpsPlans.free.visualModelIds.contains(item.id),
+    )) {
+      expect(QrOpsPlans.free.visualPaletteIds, contains(model.paletteId));
+      expect(QrOpsPlans.free.visualFrames, contains(model.frame.name));
+    }
     expect(QrOpsPlans.professional.visualFrames, contains('floral'));
     expect(QrOpsPlans.free.visualFrames, isNot(contains('floral')));
   });

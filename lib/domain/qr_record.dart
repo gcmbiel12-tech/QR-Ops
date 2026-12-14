@@ -15,6 +15,8 @@ class QrRecord {
     required this.content,
     this.name = '',
     this.description = '',
+    this.isFavorite = false,
+    this.category = '',
     required this.createdAt,
     this.revision = 0,
   }) : assert(revision >= 0);
@@ -24,6 +26,7 @@ class QrRecord {
     String contentType = 'text',
     String name = '',
     String description = '',
+    String category = '',
     DateTime? createdAt,
   }) {
     return QrRecord(
@@ -34,6 +37,7 @@ class QrRecord {
       content: content,
       name: name,
       description: description,
+      category: category,
       createdAt: (createdAt ?? DateTime.now()).toUtc(),
     );
   }
@@ -82,6 +86,8 @@ class QrRecord {
   final String content;
   final String name;
   final String description;
+  final bool isFavorite;
+  final String category;
   final DateTime createdAt;
   final int revision;
 
@@ -93,6 +99,8 @@ class QrRecord {
     content: content,
     name: name,
     description: description,
+    isFavorite: isFavorite,
+    category: category,
     createdAt: createdAt,
     revision: value,
   );

@@ -57,6 +57,12 @@ class _QrOcrPageState extends State<QrOcrPage> {
     try {
       final image = await _picker.pickImage(source: source);
       if (image == null || !mounted) return;
+      if (await image.length() > maxOcrImageBytes) {
+        if (mounted) {
+          setState(() => _message = 'A imagem excede o limite de 20 MB.');
+        }
+        return;
+      }
       final bytes = await image.readAsBytes();
       if (bytes.isEmpty) {
         setState(() => _message = 'A imagem selecionada está vazia.');
@@ -101,6 +107,17 @@ class _QrOcrPageState extends State<QrOcrPage> {
       );
       if (files.isEmpty || !mounted) return;
       final file = files.single;
+      final isPdf = file.extension?.toLowerCase() == 'pdf';
+      final maxBytes = isPdf ? maxOcrPdfBytes : maxOcrImageBytes;
+      final fileSize = await file.length();
+      if (fileSize != null && fileSize > maxBytes) {
+        setState(
+          () => _message = isPdf
+              ? 'O PDF excede o limite de 100 MB.'
+              : 'A imagem excede o limite de 20 MB.',
+        );
+        return;
+      }
       final bytes = await file.readAsBytes();
       if (bytes.isEmpty) {
         setState(
@@ -108,7 +125,6 @@ class _QrOcrPageState extends State<QrOcrPage> {
         );
         return;
       }
-      final isPdf = file.extension?.toLowerCase() == 'pdf';
       if (!isPdf && bytes.length > maxOcrImageBytes) {
         setState(() => _message = 'A imagem excede o limite de 20 MB.');
         return;
@@ -361,7 +377,7 @@ class _QrOcrPageState extends State<QrOcrPage> {
                               ),
                               const SizedBox(height: 8),
                               Text(_sourceFileName ?? 'PDF selecionado'),
-                              const Text('Até 30 páginas.'),
+                              const Text('Até 100 páginas e 100 MB.'),
                             ],
                           )
                         : ClipRRect(

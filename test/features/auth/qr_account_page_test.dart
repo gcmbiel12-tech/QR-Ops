@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_ops/data/qr_sync_service.dart';
 import 'package:qr_ops/domain/qr_auth_gateway.dart';
+import 'package:qr_ops/domain/qr_record.dart';
+import 'package:qr_ops/domain/qr_record_repository.dart';
+import 'package:qr_ops/domain/qr_ops_plan.dart';
 import 'package:qr_ops/features/auth/qr_account_page.dart';
 
 void main() {
@@ -20,8 +23,42 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('auth-email')), findsNothing);
+      expect(find.text('Plano atual'), findsOneWidget);
+      expect(find.text('Gratuito'), findsOneWidget);
+      expect(
+        find.textContaining('Até 50 QR Codes por operação em massa'),
+        findsOneWidget,
+      );
     },
   );
+
+  testWidgets('shows local storage details even without authentication', (
+    tester,
+  ) async {
+    final repository = _FakeStorageRepository([
+      QrRecord.created(content: 'https://example.com', name: 'Site'),
+      QrRecord.read(content: 'https://example.org', symbology: 'qr'),
+      QrRecord.ocr(content: 'Texto reconhecido'),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(home: QrAccountPage(auth: null, repository: repository)),
+    );
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    expect(find.text('Armazenamento neste dispositivo'), findsOneWidget);
+    expect(find.text('QR Codes salvos'), findsOneWidget);
+    expect(find.text('Leituras'), findsOneWidget);
+    expect(find.text('Textos OCR'), findsOneWidget);
+    expect(
+      find.textContaining('tamanho físico do banco de dados'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('validates and submits login, then clears session on logout', (
     tester,
@@ -54,6 +91,12 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('permanecem neste dispositivo'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Plano atual'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Gratuito'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Sair da conta'),
@@ -262,6 +305,39 @@ void main() {
     expect(find.byKey(const ValueKey('auth-error')), findsOneWidget);
     expect(find.text('Sessão iniciada.'), findsNothing);
   });
+  testWidgets(
+    'updates the displayed plan while the account page remains open',
+    (tester) async {
+      final capabilities = ValueNotifier(QrOpsPlans.free);
+      addTearDown(capabilities.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: QrAccountPage(auth: null, capabilitiesListenable: capabilities),
+        ),
+      );
+      expect(find.text('Gratuito'), findsOneWidget);
+
+      capabilities.value = QrOpsPlans.professional;
+      await tester.pump();
+
+      expect(find.text('Premium'), findsOneWidget);
+      expect(
+        find.textContaining('500 QR Codes por operação em massa'),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _FakeStorageRepository extends Fake implements QrRecordRepository {
+  _FakeStorageRepository(this.records);
+
+  final List<QrRecord> records;
+
+  @override
+  Future<List<QrRecord>> listLatest({int limit = 100}) async =>
+      records.take(limit).toList(growable: false);
 }
 
 class _FakeSyncService extends Fake implements QrSyncService {

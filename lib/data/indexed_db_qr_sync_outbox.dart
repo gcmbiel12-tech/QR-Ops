@@ -10,10 +10,11 @@ class IndexedDbQrSyncOutbox implements PersistentQrSyncOutbox {
     this.databaseName = 'qr_ops_history',
   });
 
-  // Keep this aligned with IndexedDbQrRecordRepository so opening the
-  // outbox never attempts to downgrade a database already upgraded to v4.
-  static const _databaseVersion = 4;
+  // Keep this aligned with IndexedDbQrRecordRepository. Both entry points
+  // must create the same schema when either one opens the database first.
+  static const _databaseVersion = 5;
   static const _storeName = 'qr_sync_outbox';
+  static const _createdAtIndexName = 'created_at_ms_idx';
 
   final IdbFactory factory;
   final String databaseName;
@@ -31,6 +32,11 @@ class IndexedDbQrSyncOutbox implements PersistentQrSyncOutbox {
         }
         if (event.oldVersion < 2) {
           event.database.createObjectStore(_storeName, keyPath: 'storage_key');
+        }
+        if (event.oldVersion < 5) {
+          event.transaction
+              .objectStore('qr_records')
+              .createIndex(_createdAtIndexName, 'created_at_ms');
         }
       },
     );

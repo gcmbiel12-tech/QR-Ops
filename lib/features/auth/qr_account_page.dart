@@ -1,13 +1,16 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_saver/file_saver.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/qr_auth_gateway.dart';
 import '../../domain/qr_record_repository.dart';
+import '../../domain/qr_ops_plan.dart';
 import '../../data/qr_sync_service.dart';
+import 'qr_plan_summary_card.dart';
+import 'qr_storage_summary_card.dart';
 
 class QrAccountPage extends StatefulWidget {
   const QrAccountPage({
@@ -15,6 +18,8 @@ class QrAccountPage extends StatefulWidget {
     required this.auth,
     this.syncService,
     this.repository,
+    this.capabilities = QrOpsPlans.free,
+    this.capabilitiesListenable,
     this.themeMode = ThemeMode.light,
     this.onThemeModeChanged,
   });
@@ -22,6 +27,8 @@ class QrAccountPage extends StatefulWidget {
   final QrAuthGateway? auth;
   final QrSyncService? syncService;
   final QrRecordRepository? repository;
+  final QrOpsPlanCapabilities capabilities;
+  final ValueListenable<QrOpsPlanCapabilities>? capabilitiesListenable;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
 
@@ -374,19 +381,39 @@ class _QrAccountPageState extends State<QrAccountPage> {
     });
   }
 
+  Widget _buildPlanSummaryCard() {
+    final listenable = widget.capabilitiesListenable;
+    if (listenable == null) {
+      return QrPlanSummaryCard(capabilities: widget.capabilities);
+    }
+    return ValueListenableBuilder<QrOpsPlanCapabilities>(
+      valueListenable: listenable,
+      builder: (context, capabilities, _) =>
+          QrPlanSummaryCard(capabilities: capabilities),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = widget.auth;
     if (auth == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Conta QR Ops')),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'Autenticação indisponível. Biblioteca e histórico seguem neste dispositivo.',
-              textAlign: TextAlign.center,
-            ),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 20),
+                child: Text(
+                  'Autenticação indisponível. Biblioteca e histórico seguem neste dispositivo.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              _buildPlanSummaryCard(),
+              if (widget.repository case final repository?)
+                QrStorageSummaryCard(repository: repository),
+            ],
           ),
         ),
       );
@@ -506,6 +533,16 @@ class _QrAccountPageState extends State<QrAccountPage> {
                             ],
                           ),
                         ),
+                      ),
+                      const SizedBox(height: 16),
+                      _buildPlanSummaryCard(),
+                    ],
+                    if (widget.repository case final repository?) ...[
+                      const SizedBox(height: 16),
+                      QrStorageSummaryCard(
+                        repository: repository,
+                        syncService: widget.syncService,
+                        ownerId: user?.id,
                       ),
                     ],
                     const SizedBox(height: 8),
@@ -679,6 +716,14 @@ class _QrAccountPageState extends State<QrAccountPage> {
                         ),
                       ),
                     ],
+                    if (user == null)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 16),
+                        child: Text(
+                          'Plano atual: Gratuito',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                     if (_message != null) ...[
                       const SizedBox(height: 16),
                       Text(_message!, textAlign: TextAlign.center),

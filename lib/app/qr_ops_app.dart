@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../domain/qr_auth_gateway.dart';
 import '../domain/qr_record_repository.dart';
 import '../data/qr_sync_service.dart';
+import '../data/qr_plan_entitlement_service.dart';
 import '../features/navigation/qr_ops_shell.dart';
 import 'theme/app_theme.dart';
 
@@ -14,11 +15,13 @@ class QrOpsApp extends StatefulWidget {
     required this.repository,
     this.authGateway,
     this.syncService,
+    this.planEntitlementService,
   });
 
   final QrRecordRepository repository;
   final QrAuthGateway? authGateway;
   final QrSyncService? syncService;
+  final QrPlanEntitlementService? planEntitlementService;
 
   @override
   State<QrOpsApp> createState() => _QrOpsAppState();
@@ -75,6 +78,7 @@ class _QrOpsAppState extends State<QrOpsApp> {
         repository: widget.repository,
         authGateway: widget.authGateway,
         syncService: widget.syncService,
+        planEntitlementService: widget.planEntitlementService,
         themeMode: _themeMode,
         onThemeModeChanged: _setThemeMode,
       ),

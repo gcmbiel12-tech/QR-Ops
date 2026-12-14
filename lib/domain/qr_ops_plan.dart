@@ -1,6 +1,6 @@
 enum QrOpsPlan { free, professional }
 
-/// Centralized product capabilities. Null quotas mean "not defined yet".
+/// Product rules shared by the UI and business logic.
 class QrOpsPlanCapabilities {
   const QrOpsPlanCapabilities({
     required this.customLogo,
@@ -11,6 +11,7 @@ class QrOpsPlanCapabilities {
     required this.visualModelIds,
     required this.visualPaletteIds,
     required this.visualFrames,
+    required this.batchCreationLimit,
     this.monthlyCreationQuota,
     this.localHistoryLimit,
   });
@@ -23,6 +24,7 @@ class QrOpsPlanCapabilities {
   final Set<String> visualModelIds;
   final Set<String> visualPaletteIds;
   final Set<String> visualFrames;
+  final int batchCreationLimit;
   final int? monthlyCreationQuota;
   final int? localHistoryLimit;
 }
@@ -32,7 +34,7 @@ class QrOpsPlans {
 
   static const pngResolutions = <int>[256, 512, 1024, 2048];
 
-  // SMS remains in the supported types for existing records and compatibility.
+  // SMS remains supported for compatibility with existing records.
   static const supportedContentTypes = <String>{
     'text',
     'url',
@@ -47,12 +49,12 @@ class QrOpsPlans {
   static const basicVisualModels = <String>{
     'creator-clean',
     'business-blue',
-    'event-scan',
+    'business-minimal',
   };
   static const allVisualModels = <String>{
     ...basicVisualModels,
     'creator-pop',
-    'business-minimal',
+    'event-scan',
     'commerce-blue',
     'commerce-green',
     'event-contact',
@@ -61,13 +63,12 @@ class QrOpsPlans {
   static const basicVisualPalettes = <String>{
     'classic',
     'corporate-blue',
-    'blue-white',
+    'minimal',
   };
   static const allVisualPalettes = <String>{
     ...basicVisualPalettes,
     'purple-pink',
     'green-white',
-    'minimal',
     'berry',
     'ocean',
     'forest',
@@ -88,12 +89,13 @@ class QrOpsPlans {
   static const free = QrOpsPlanCapabilities(
     customLogo: false,
     adFree: false,
-    pngResolutions: pngResolutions,
+    pngResolutions: [256, 512, 1024],
     enabledContentTypes: supportedContentTypes,
     customVisualColors: false,
     visualModelIds: basicVisualModels,
     visualPaletteIds: basicVisualPalettes,
     visualFrames: basicVisualFrames,
+    batchCreationLimit: 50,
     monthlyCreationQuota: null,
     localHistoryLimit: null,
   );
@@ -107,6 +109,7 @@ class QrOpsPlans {
     visualModelIds: allVisualModels,
     visualPaletteIds: allVisualPalettes,
     visualFrames: allVisualFrames,
+    batchCreationLimit: 500,
     monthlyCreationQuota: null,
     localHistoryLimit: null,
   );

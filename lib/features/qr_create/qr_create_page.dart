@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qr/qr.dart' as qr;
 
+import '../../domain/qr_ops_plan.dart';
 import 'qr_batch_create_page.dart';
 import 'qr_code_download.dart';
 import 'qr_code_preview.dart';
@@ -28,12 +29,22 @@ class QrCreatePage extends StatefulWidget {
     required this.onRecordCreated,
     this.downloadHandler,
     this.pngExportHandler,
+    this.initialContent,
+    this.initialContentType = 'text',
+    this.initialName = '',
+    this.initialDescription = '',
+    this.capabilities = QrOpsPlans.free,
   });
 
   final QrCreationService service;
   final VoidCallback onRecordCreated;
   final QrPngDownloadHandler? downloadHandler;
   final QrPngExportHandler? pngExportHandler;
+  final String? initialContent;
+  final String initialContentType;
+  final String initialName;
+  final String initialDescription;
+  final QrOpsPlanCapabilities capabilities;
 
   @override
   State<QrCreatePage> createState() => _QrCreatePageState();
@@ -104,6 +115,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
   double _logoFraction = 0.12;
   bool _logoLoading = false;
   static const _savedLogoKey = 'qr_ops_custom_logo_base64_v1';
+  static const _savedVisualConfigKey = 'qr_ops_visual_config_v1';
 
   qr.QrImage? _preview;
   String? _validationMessage;
@@ -114,6 +126,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
   bool _saving = false;
   bool _downloading = false;
   bool _customizationOpen = false;
+  bool _initialContentLoadedAsText = false;
 
   @override
   void initState() {
@@ -123,10 +136,108 @@ class _QrCreatePageState extends State<QrCreatePage> {
     _tertiaryController = TextEditingController();
     _nameController = TextEditingController();
     _descriptionController = TextEditingController();
+    final initialContent = widget.initialContent;
+    if (initialContent != null) {
+      const editableTypes = {
+        QrContentType.text,
+        QrContentType.url,
+        QrContentType.image,
+        QrContentType.pdf,
+      };
+      final requestedType = QrContentType.values
+          .where((type) => type.name == widget.initialContentType)
+          .firstOrNull;
+      _type = requestedType != null && editableTypes.contains(requestedType)
+          ? requestedType
+          : QrContentType.text;
+      _initialContentLoadedAsText =
+          _type == QrContentType.text &&
+          widget.initialContentType != QrContentType.text.name;
+      _typeSelected = true;
+      _valueController.text = initialContent;
+      _nameController.text = widget.initialName;
+      _descriptionController.text = widget.initialDescription;
+    }
     _loadSavedLogo();
+    _loadSavedVisualConfig();
+  }
+
+  Future<void> _loadSavedVisualConfig() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final encoded = preferences.getString(_savedVisualConfigKey);
+      if (!mounted || encoded == null) return;
+      final config = jsonDecode(encoded);
+      if (config is! Map<String, dynamic>) return;
+      final foreground = _parseHexColor(config['foreground'] as String? ?? '');
+      final background = _parseHexColor(config['background'] as String? ?? '');
+      final frameName = config['frame'] as String?;
+      final frame = QrFrameStyle.values
+          .where((item) => item.name == frameName)
+          .firstOrNull;
+      final resolution = config['resolution'];
+      final logoFraction = config['logoFraction'];
+      if (foreground == null ||
+          background == null ||
+          contrastRatio(foreground, background) < 4.5) {
+        return;
+      }
+      setState(() {
+        if (widget.capabilities.customVisualColors) {
+          _foregroundColor = foreground;
+          _backgroundColor = background;
+          _foregroundHexInput = _hexColor(foreground);
+          _backgroundHexInput = _hexColor(background);
+          _foregroundName = 'Personalizada';
+          _backgroundName = 'Personalizada';
+        }
+        if (frame != null &&
+            widget.capabilities.visualFrames.contains(frame.name)) {
+          _frame = frame;
+        }
+        _callToAction = config['callToAction'] as String? ?? '';
+        final savedModelId = config['modelId'] as String?;
+        if (savedModelId != null &&
+            widget.capabilities.visualModelIds.contains(savedModelId)) {
+          _selectedModelId = savedModelId;
+        }
+        if (resolution is int &&
+            widget.capabilities.pngResolutions.contains(resolution)) {
+          _pngResolution = resolution;
+        }
+        if (logoFraction is num &&
+            logoFraction >= 0.08 &&
+            logoFraction <= 0.2) {
+          _logoFraction = logoFraction.toDouble();
+        }
+      });
+    } on Object {
+      // Configuração antiga ou inválida não deve impedir a criação.
+    }
+  }
+
+  Future<void> _persistVisualConfig() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(
+        _savedVisualConfigKey,
+        jsonEncode({
+          'foreground': _hexColor(_foregroundColor),
+          'background': _hexColor(_backgroundColor),
+          'frame': _frame.name,
+          'callToAction': _callToAction,
+          'modelId': _selectedModelId,
+          'resolution': _pngResolution,
+          'logoFraction': _logoFraction,
+        }),
+      );
+    } on Object {
+      // A falha ao persistir preferências visuais não bloqueia o salvamento.
+    }
   }
 
   Future<void> _loadSavedLogo() async {
+    if (!widget.capabilities.customLogo) return;
     try {
       final preferences = await SharedPreferences.getInstance();
       final encoded = preferences.getString(_savedLogoKey);
@@ -168,7 +279,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
   }
 
   Future<void> _pickCustomLogo() async {
-    if (_logoLoading) return;
+    if (_logoLoading || !widget.capabilities.customLogo) return;
     setState(() => _logoLoading = true);
     try {
       final file = await ImagePicker().pickImage(
@@ -276,6 +387,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
       _saveError = null;
       _downloadError = null;
       _customizationOpen = false;
+      _initialContentLoadedAsText = false;
     });
 
     _valueController.text = fields[0];
@@ -306,6 +418,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
   }
 
   void _applyModel(QrVisualModel model) {
+    if (!widget.capabilities.visualModelIds.contains(model.id)) return;
     final palette = QrVisualLibrary.palette(model.paletteId);
     final foregroundName = _foregrounds.entries
         .where((entry) => entry.value == palette.foreground)
@@ -339,6 +452,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
   }
 
   void _applyCustomColors() {
+    if (!widget.capabilities.customVisualColors) return;
     final foreground = _parseHexColor(_foregroundHexInput);
     final background = _parseHexColor(_backgroundHexInput);
     if (foreground == null || background == null) {
@@ -372,6 +486,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
   }
 
   Future<void> _pickColor({required bool foreground}) async {
+    if (!widget.capabilities.customVisualColors) return;
     final initial = foreground ? _foregroundColor : _backgroundColor;
     final hsv = HSVColor.fromColor(initial);
     var hue = hsv.hue;
@@ -522,7 +637,9 @@ class _QrCreatePageState extends State<QrCreatePage> {
               dimension: _pngResolution,
               foreground: _foregroundColor,
               background: _backgroundColor,
-              logoBytes: _customLogoBytes,
+              logoBytes: widget.capabilities.customLogo
+                  ? _customLogoBytes
+                  : null,
               logoFraction: _customLogoBytes == null ? 0.14 : _logoFraction,
               frame: _frame,
               callToAction: _callToAction,
@@ -552,10 +669,12 @@ class _QrCreatePageState extends State<QrCreatePage> {
           ? await widget.pngExportHandler!(preview)
           : await const QrPngExporter().export(
               preview,
-              dimension: 2048,
+              dimension: widget.capabilities.pngResolutions.last,
               foreground: _foregroundColor,
               background: _backgroundColor,
-              logoBytes: _customLogoBytes,
+              logoBytes: widget.capabilities.customLogo
+                  ? _customLogoBytes
+                  : null,
               logoFraction: _customLogoBytes == null ? 0.14 : _logoFraction,
               frame: _frame,
               callToAction: _callToAction,
@@ -571,6 +690,43 @@ class _QrCreatePageState extends State<QrCreatePage> {
     } finally {
       if (mounted) setState(() => _downloading = false);
     }
+  }
+
+  Future<void> _showExpandedPreview(qr.QrImage preview) async {
+    final screen = MediaQuery.sizeOf(context);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: screen.width * 0.85,
+              maxHeight: screen.height * 0.75,
+            ),
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: InteractiveViewer(
+                minScale: 0.75,
+                maxScale: 2.5,
+                child: QrCodePreview(
+                  image: preview,
+                  size: 420,
+                  foreground: _foregroundColor,
+                  background: _backgroundColor,
+                  logoBytes: widget.capabilities.customLogo
+                      ? _customLogoBytes
+                      : null,
+                  frame: _frame,
+                  callToAction: _callToAction,
+                  logoFraction: _customLogoBytes == null ? 0.14 : _logoFraction,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -591,6 +747,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
         name: _nameController.text,
         description: _descriptionController.text,
       );
+      await _persistVisualConfig();
 
       if (!mounted) return;
 
@@ -819,6 +976,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
                         builder: (_) => QrBatchCreatePage(
                           service: widget.service,
                           onRecordsCreated: widget.onRecordCreated,
+                          capabilities: widget.capabilities,
                         ),
                       ),
                     ),
@@ -956,6 +1114,12 @@ class _QrCreatePageState extends State<QrCreatePage> {
                   ],
                 ),
                 ..._contentFields(),
+                if (_initialContentLoadedAsText) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'O conteúdo original foi carregado como texto para preservar exatamente os dados do QR Code. Você pode editar antes de salvar uma nova cópia.',
+                  ),
+                ],
                 _field(
                   controller: _nameController,
                   label: 'Nome (opcional)',
@@ -998,6 +1162,13 @@ class _QrCreatePageState extends State<QrCreatePage> {
                           : _logoFraction,
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const ValueKey('qr-expand-preview-button'),
+                    onPressed: () => _showExpandedPreview(preview),
+                    icon: const Icon(Icons.zoom_out_map_rounded),
+                    label: const Text('Ampliar prévia'),
+                  ),
                   const SizedBox(height: 16),
                   OutlinedButton.icon(
                     key: const ValueKey('qr-customize-appearance-button'),
@@ -1027,7 +1198,11 @@ class _QrCreatePageState extends State<QrCreatePage> {
                         runSpacing: 8,
                         children: [
                           for (final model in QrVisualLibrary.models.where(
-                            (item) => item.category == category,
+                            (item) =>
+                                item.category == category &&
+                                widget.capabilities.visualModelIds.contains(
+                                  item.id,
+                                ),
                           ))
                             SizedBox(
                               width: 250,
@@ -1229,7 +1404,10 @@ class _QrCreatePageState extends State<QrCreatePage> {
                       spacing: 10,
                       runSpacing: 10,
                       children: [
-                        for (final palette in QrVisualLibrary.palettes)
+                        for (final palette in QrVisualLibrary.palettes.where(
+                          (item) => widget.capabilities.visualPaletteIds
+                              .contains(item.id),
+                        ))
                           Tooltip(
                             message: palette.name,
                             child: InkWell(
@@ -1294,7 +1472,9 @@ class _QrCreatePageState extends State<QrCreatePage> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Personalize manualmente',
+                            widget.capabilities.customVisualColors
+                                ? 'Personalize manualmente'
+                                : 'Cores personalizadas — Premium',
                             style: textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -1324,7 +1504,9 @@ class _QrCreatePageState extends State<QrCreatePage> {
                       children: [
                         OutlinedButton.icon(
                           key: const ValueKey('qr-pick-foreground'),
-                          onPressed: () => _pickColor(foreground: true),
+                          onPressed: widget.capabilities.customVisualColors
+                              ? () => _pickColor(foreground: true)
+                              : null,
                           icon: Container(
                             width: 18,
                             height: 18,
@@ -1342,7 +1524,9 @@ class _QrCreatePageState extends State<QrCreatePage> {
                         ),
                         OutlinedButton.icon(
                           key: const ValueKey('qr-pick-background'),
-                          onPressed: () => _pickColor(foreground: false),
+                          onPressed: widget.capabilities.customVisualColors
+                              ? () => _pickColor(foreground: false)
+                              : null,
                           icon: Container(
                             width: 18,
                             height: 18,
@@ -1372,6 +1556,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
                                   'qr-foreground-hex-$_foregroundHexInput',
                                 ),
                                 initialValue: _foregroundHexInput,
+                                enabled: widget.capabilities.customVisualColors,
                                 decoration: const InputDecoration(
                                   labelText: 'Cor do QR',
                                   border: OutlineInputBorder(),
@@ -1388,6 +1573,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
                                   'qr-background-hex-$_backgroundHexInput',
                                 ),
                                 initialValue: _backgroundHexInput,
+                                enabled: widget.capabilities.customVisualColors,
                                 decoration: const InputDecoration(
                                   labelText: 'Fundo',
                                   border: OutlineInputBorder(),
@@ -1403,7 +1589,9 @@ class _QrCreatePageState extends State<QrCreatePage> {
                           alignment: Alignment.centerLeft,
                           child: TextButton.icon(
                             key: const ValueKey('qr-apply-custom-colors'),
-                            onPressed: _applyCustomColors,
+                            onPressed: widget.capabilities.customVisualColors
+                                ? _applyCustomColors
+                                : null,
                             icon: const Icon(Icons.color_lens_outlined),
                             label: const Text('Aplicar cores HEX'),
                           ),
@@ -1420,7 +1608,11 @@ class _QrCreatePageState extends State<QrCreatePage> {
                         labelText: 'Moldura e chamada para ação',
                       ),
                       items: [
-                        for (final frame in QrFrameStyle.values)
+                        for (final frame in QrFrameStyle.values.where(
+                          (item) => widget.capabilities.visualFrames.contains(
+                            item.name,
+                          ),
+                        ))
                           DropdownMenuItem(
                             value: frame,
                             child: Text(frame.label),
@@ -1460,23 +1652,13 @@ class _QrCreatePageState extends State<QrCreatePage> {
                         labelText: 'Resolução do PNG',
                         helperText: 'Define as dimensões do arquivo exportado.',
                       ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 256,
-                          child: Text('256 × 256 px'),
-                        ),
-                        DropdownMenuItem(
-                          value: 512,
-                          child: Text('512 × 512 px'),
-                        ),
-                        DropdownMenuItem(
-                          value: 1024,
-                          child: Text('1024 × 1024 px'),
-                        ),
-                        DropdownMenuItem(
-                          value: 2048,
-                          child: Text('2048 × 2048 px'),
-                        ),
+                      items: [
+                        for (final resolution
+                            in widget.capabilities.pngResolutions)
+                          DropdownMenuItem(
+                            value: resolution,
+                            child: Text('$resolution × $resolution px'),
+                          ),
                       ],
                       onChanged: (value) {
                         if (value != null) {
@@ -1510,7 +1692,10 @@ class _QrCreatePageState extends State<QrCreatePage> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: OutlinedButton.icon(
-                            onPressed: _logoLoading ? null : _pickCustomLogo,
+                            onPressed:
+                                _logoLoading || !widget.capabilities.customLogo
+                                ? null
+                                : _pickCustomLogo,
                             icon: _logoLoading
                                 ? const SizedBox.square(
                                     dimension: 18,
@@ -1520,7 +1705,11 @@ class _QrCreatePageState extends State<QrCreatePage> {
                                   )
                                 : const Icon(Icons.image_outlined),
                             label: Text(
-                              _logoLoading ? 'Carregando...' : 'Escolher logo',
+                              !widget.capabilities.customLogo
+                                  ? 'Disponível no Premium'
+                                  : _logoLoading
+                                  ? 'Carregando...'
+                                  : 'Escolher logo',
                             ),
                           ),
                         ),

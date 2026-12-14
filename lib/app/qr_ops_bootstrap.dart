@@ -9,6 +9,7 @@ import '../data/qr_record_repository_factory.dart';
 import '../data/qr_sync_outbox_factory.dart';
 import '../data/qr_sync_service.dart';
 import '../data/supabase_qr_sync_transport.dart';
+import '../data/qr_plan_entitlement_service.dart';
 import '../domain/qr_auth_gateway.dart';
 import '../domain/qr_record_repository.dart';
 import '../domain/sync_owner_context.dart';
@@ -27,6 +28,7 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
   QrRecordRepository? _repository;
   QrAuthGateway? _authGateway;
   QrSyncService? _syncService;
+  QrPlanEntitlementService? _planEntitlementService;
   final SyncOwnerContext _syncOwnerContext = SyncOwnerContext();
   StreamSubscription<QrAuthUser?>? _authSubscription;
   Timer? _syncTimer;
@@ -61,6 +63,7 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
           }
           final client = Supabase.instance.client;
           authGateway = SupabaseQrAuthGateway(client);
+          _planEntitlementService = SupabaseQrPlanEntitlementService(client);
           _syncOwnerContext.update(authGateway.currentUser?.id);
           try {
             syncService = QrSyncService(
@@ -145,6 +148,7 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
         repository: repository,
         authGateway: _authGateway,
         syncService: _syncService,
+        planEntitlementService: _planEntitlementService,
       );
     }
     if (_startupFailed) return _DatabaseErrorPage(onRetry: _retry);

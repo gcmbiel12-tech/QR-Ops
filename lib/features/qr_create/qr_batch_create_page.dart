@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/qr_ops_plan.dart';
 import 'qr_batch_export_service.dart';
 import 'qr_batch_parser.dart';
 import 'qr_code_preview.dart';
@@ -10,19 +11,22 @@ class QrBatchCreatePage extends StatefulWidget {
     super.key,
     required this.service,
     required this.onRecordsCreated,
+    this.capabilities = QrOpsPlans.free,
   });
 
   final QrCreationService service;
   final VoidCallback onRecordsCreated;
+  final QrOpsPlanCapabilities capabilities;
 
   @override
   State<QrBatchCreatePage> createState() => _QrBatchCreatePageState();
 }
 
 class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
-  static const _maxItems = 500;
+  late final QrBatchParser _parser = QrBatchParser(
+    maxItems: widget.capabilities.batchCreationLimit,
+  );
   final _inputController = TextEditingController();
-  final _parser = const QrBatchParser(maxItems: _maxItems);
   List<String> _items = const [];
   Set<int> _selected = {};
   List<String> _duplicates = const [];
@@ -340,7 +344,7 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
                       children: [
                         Expanded(
                           child: Text(
-                            '${_items.length} itens • ${_selected.length} selecionados',
+                            '${_items.length} itens • ${_selected.length} selecionados • limite de ${widget.capabilities.batchCreationLimit}',
                           ),
                         ),
                         DropdownButton<String>(

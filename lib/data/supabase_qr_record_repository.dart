@@ -30,6 +30,8 @@ class SupabaseQrRecordRepository implements QrRecordRepository {
       'content': record.content,
       'name': record.name,
       'description': record.description,
+      'is_favorite': record.isFavorite,
+      'category': record.category,
       'created_at': record.createdAt.toUtc().toIso8601String(),
     });
     return record;
@@ -42,7 +44,7 @@ class SupabaseQrRecordRepository implements QrRecordRepository {
     final rows = await client
         .from(table)
         .select(
-          'id, operation_type, symbology, content_type, content, name, description, created_at, revision',
+          'id, operation_type, symbology, content_type, content, name, description, is_favorite, category, created_at, revision',
         )
         .eq('author_id', client.auth.currentUser!.id)
         .order('created_at', ascending: false)
@@ -57,7 +59,7 @@ class SupabaseQrRecordRepository implements QrRecordRepository {
     final rows = await client
         .from(table)
         .select(
-          'id, operation_type, symbology, content_type, content, name, description, created_at, revision',
+          'id, operation_type, symbology, content_type, content, name, description, is_favorite, category, created_at, revision',
         )
         .eq('author_id', client.auth.currentUser!.id)
         .eq('id', id)
@@ -91,6 +93,8 @@ class SupabaseQrRecordRepository implements QrRecordRepository {
           'content': record.content,
           'name': record.name,
           'description': record.description,
+          'is_favorite': record.isFavorite,
+          'category': record.category,
         })
         .eq('author_id', client.auth.currentUser!.id)
         .eq('id', record.id)
@@ -139,6 +143,8 @@ class SupabaseQrRecordRepository implements QrRecordRepository {
       content: row['content'] as String,
       name: row['name'] as String? ?? '',
       description: row['description'] as String? ?? '',
+      isFavorite: row['is_favorite'] as bool? ?? false,
+      category: row['category'] as String? ?? '',
       createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
       revision: (row['revision'] as num?)?.toInt() ?? 1,
     );

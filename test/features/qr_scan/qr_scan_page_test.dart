@@ -14,9 +14,9 @@ void main() {
     await tester.pumpWidget(_testApp());
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('qr-scan-file-upload')), findsOneWidget);
-    expect(find.text('Enviar imagem'), findsOneWidget);
-    expect(find.text('Enviar imagem ou PDF'), findsNothing);
+    expect(find.byKey(const ValueKey('qr-scan-pick-image')), findsOneWidget);
+    expect(find.text('Imagem'), findsOneWidget);
+    expect(find.byKey(const ValueKey('qr-scan-pick-pdf')), findsNothing);
   });
   testWidgets('opens a valid HTTP URL and still copies its exact content', (
     tester,

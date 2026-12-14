@@ -42,7 +42,7 @@ void main() {
       expect(
         (await database.rawQuery('PRAGMA table_info(qr_records)'))
             .map((column) => column['name']),
-        contains('owner_id'),
+        containsAll(['owner_id', 'is_favorite', 'category']),
       );
     },
   );
@@ -118,6 +118,8 @@ void main() {
       expect(row['content'], 'https://example.org');
       expect(row['name'], '');
       expect(row['description'], '');
+      expect(row['is_favorite'], 0);
+      expect(row['category'], '');
     },
   );
 }

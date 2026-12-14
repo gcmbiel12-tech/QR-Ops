@@ -28,6 +28,8 @@ void main() {
         'content': 'https://example.com/document.pdf?download=1',
         'name': 'Manual',
         'description': 'Documento de referência',
+        'is_favorite': true,
+        'category': 'Manuais',
         'created_at': '2026-10-23T15:30:00-03:00',
       });
 
@@ -37,6 +39,8 @@ void main() {
       expect(record.content, 'https://example.com/document.pdf?download=1');
       expect(record.name, 'Manual');
       expect(record.description, 'Documento de referência');
+      expect(record.isFavorite, isTrue);
+      expect(record.category, 'Manuais');
       expect(record.createdAt.isUtc, isTrue);
       expect(record.createdAt, DateTime.utc(2026, 10, 23, 18, 30));
     },
@@ -55,6 +59,8 @@ void main() {
     expect(record.operation, QrRecordOperation.read);
     expect(record.name, isEmpty);
     expect(record.description, isEmpty);
+    expect(record.isFavorite, isFalse);
+    expect(record.category, isEmpty);
   });
 
   test('rejects unknown operation instead of silently mapping to read', () {

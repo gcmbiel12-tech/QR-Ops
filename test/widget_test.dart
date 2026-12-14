@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_ops/app/qr_ops_app.dart';
 import 'package:qr_ops/domain/qr_record.dart';
+import 'package:qr_ops/domain/qr_ops_plan.dart';
 import 'package:qr_ops/domain/qr_record_repository.dart';
 import 'package:qr_ops/features/qr_create/qr_create_page.dart';
 import 'package:qr_ops/features/qr_create/qr_code_preview.dart';
@@ -50,7 +51,11 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey('qr-save-button')));
     await tester.tap(find.byKey(const ValueKey('qr-save-button')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pump();
 
     expect(repository.records, hasLength(1));
 
@@ -298,7 +303,11 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey('qr-save-button')));
     await tester.tap(find.byKey(const ValueKey('qr-save-button')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pump();
 
     expect(repository.records, hasLength(1));
     expect(repository.records.single.content, 'tel:+5511999990000');
@@ -319,6 +328,7 @@ void main() {
           body: QrCreatePage(
             service: QrCreationService(_MemoryQrRecordRepository()),
             onRecordCreated: () {},
+            capabilities: QrOpsPlans.professional,
           ),
         ),
       ),

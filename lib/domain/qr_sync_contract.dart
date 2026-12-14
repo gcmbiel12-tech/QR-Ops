@@ -122,6 +122,8 @@ Map<String, Object?> _recordToJson(QrRecord record) => {
   'content': record.content,
   'name': record.name,
   'description': record.description,
+  'is_favorite': record.isFavorite,
+  'category': record.category,
   'created_at': record.createdAt.toUtc().toIso8601String(),
   'revision': record.revision,
 };
@@ -138,6 +140,8 @@ QrRecord _recordFromJson(Map<String, dynamic> row) => QrRecord(
   content: row['content'] as String,
   name: row['name'] as String? ?? '',
   description: row['description'] as String? ?? '',
+  isFavorite: row['is_favorite'] as bool? ?? false,
+  category: row['category'] as String? ?? '',
   createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
   revision: (row['revision'] as num?)?.toInt() ?? 0,
 );

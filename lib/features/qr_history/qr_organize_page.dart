@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/qr_record_repository.dart';
+import '../../domain/qr_ops_plan.dart';
 import 'qr_history_page.dart';
 import 'qr_library_page.dart';
 import 'qr_ocr_library_page.dart';
@@ -11,10 +12,12 @@ class QrOrganizePage extends StatefulWidget {
     required this.repository,
     required this.refreshToken,
     required this.isActive,
+    this.capabilities = QrOpsPlans.free,
   });
   final QrRecordRepository repository;
   final int refreshToken;
   final bool isActive;
+  final QrOpsPlanCapabilities capabilities;
 
   @override
   State<QrOrganizePage> createState() => _QrOrganizePageState();
@@ -63,6 +66,7 @@ class _QrOrganizePageState extends State<QrOrganizePage>
             QrLibraryPage(
               repository: widget.repository,
               refreshToken: widget.refreshToken,
+              capabilities: widget.capabilities,
             ),
             QrHistoryPage(
               repository: widget.repository,

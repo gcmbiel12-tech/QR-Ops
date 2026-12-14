@@ -17,8 +17,9 @@ class IndexedDbQrRecordRepository
   });
 
   static const defaultDatabaseName = 'qr_ops_history';
-  static const _databaseVersion = 4;
+  static const _databaseVersion = 5;
   static const _storeName = 'qr_records';
+  static const _createdAtIndexName = 'created_at_ms_idx';
   static const _outboxStoreName = 'qr_sync_outbox';
 
   final IdbFactory factory;
@@ -41,6 +42,11 @@ class IndexedDbQrRecordRepository
             _outboxStoreName,
             keyPath: 'storage_key',
           );
+        }
+        if (event.oldVersion < 5) {
+          event.transaction
+              .objectStore(_storeName)
+              .createIndex(_createdAtIndexName, 'created_at_ms');
         }
       },
     );
@@ -103,18 +109,20 @@ class IndexedDbQrRecordRepository
     final transaction = database.transaction(_storeName, idbModeReadOnly);
     try {
       final owner = syncOwnerContext?.userId;
-      final rows = await transaction.objectStore(_storeName).getAll();
+      final records = <QrRecord>[];
+      final index = transaction
+          .objectStore(_storeName)
+          .index(_createdAtIndexName);
+      await for (final cursor in index.openCursor(
+        direction: idbDirectionPrev,
+        autoAdvance: true,
+      )) {
+        if (!_belongsToOwner(cursor.value, owner)) continue;
+        records.add(_fromRow(cursor.value));
+        if (records.length == limit) break;
+      }
       await transaction.completed;
-      final records =
-          rows
-              .where((row) => _belongsToOwner(row, owner))
-              .map(_fromRow)
-              .toList(growable: false)
-            ..sort((a, b) {
-              final byDate = b.createdAt.compareTo(a.createdAt);
-              return byDate == 0 ? b.id.compareTo(a.id) : byDate;
-            });
-      return List.unmodifiable(records.take(limit));
+      return List.unmodifiable(records);
     } on Object {
       await _finishAfterFailure(transaction);
       rethrow;
@@ -497,8 +505,9 @@ class IndexedDbQrRecordRepository
     final store = transaction.objectStore(_storeName);
     try {
       final owner = ownerId.trim();
-      if (owner.isEmpty)
+      if (owner.isEmpty) {
         throw StateError('A sessão é necessária para aplicar dados remotos.');
+      }
       final existing = await store.getObject(record.id);
       if (existing != null && !_belongsToOwner(existing, owner)) {
         final row = Map<Object?, Object?>.from(existing as Map);
@@ -533,8 +542,9 @@ class IndexedDbQrRecordRepository
     final store = transaction.objectStore(_storeName);
     try {
       final owner = ownerId.trim();
-      if (owner.isEmpty)
+      if (owner.isEmpty) {
         throw StateError('A sessão é necessária para aplicar dados remotos.');
+      }
       final existing = await store.getObject(recordId);
       if (existing != null) {
         final row = Map<Object?, Object?>.from(existing as Map);
@@ -611,6 +621,8 @@ class IndexedDbQrRecordRepository
     'content': record.content,
     'name': record.name,
     'description': record.description,
+    'is_favorite': record.isFavorite,
+    'category': record.category,
     'created_at_ms': record.createdAt.toUtc().millisecondsSinceEpoch,
     'revision': record.revision,
   };
@@ -642,6 +654,8 @@ class IndexedDbQrRecordRepository
       a.content == b.content &&
       a.name == b.name &&
       a.description == b.description &&
+      a.isFavorite == b.isFavorite &&
+      a.category == b.category &&
       a.createdAt.toUtc().millisecondsSinceEpoch ==
           b.createdAt.toUtc().millisecondsSinceEpoch;
 
@@ -678,6 +692,8 @@ class IndexedDbQrRecordRepository
       description: row['description'] is String
           ? row['description'] as String
           : '',
+      isFavorite: row['is_favorite'] == true,
+      category: row['category'] is String ? row['category'] as String : '',
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         timestamp.toInt(),
         isUtc: true,

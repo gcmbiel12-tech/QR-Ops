@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 
 import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
+import '../../domain/qr_ops_plan.dart';
 import '../../domain/qr_record_repository.dart';
 import '../qr_create/qr_batch_export_service.dart';
 import '../qr_create/qr_code_download.dart';
 import '../qr_create/qr_creation_service.dart';
 import '../qr_create/qr_code_preview.dart';
 import '../qr_create/qr_png_exporter.dart';
+import '../qr_create/qr_create_page.dart';
 
 /// Saved QR Codes are records explicitly created by the user; scanned items
 /// remain in the separate reading history.
@@ -17,10 +19,12 @@ class QrLibraryPage extends StatefulWidget {
     super.key,
     required this.repository,
     required this.refreshToken,
+    this.capabilities = QrOpsPlans.free,
   });
 
   final QrRecordRepository repository;
   final int refreshToken;
+  final QrOpsPlanCapabilities capabilities;
 
   @override
   State<QrLibraryPage> createState() => _QrLibraryPageState();
@@ -31,6 +35,8 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
   String _query = '';
   String _type = 'all';
   bool _oldestFirst = false;
+  bool _favoritesOnly = false;
+  String _category = 'all';
   String _exportSize = 'Médio';
   final Set<String> _selectedIds = {};
 
@@ -71,7 +77,10 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
     try {
       final matrix = QrCreationService(widget.repository)
           .encode(record.content);
-      final bytes = await const QrPngExporter().export(matrix, dimension: 1024);
+      final bytes = await const QrPngExporter().export(
+        matrix,
+        dimension: widget.capabilities.pngResolutions.last,
+      );
       final safeName = (record.name.trim().isEmpty ? 'qr-code' : record.name)
           .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '-')
           .replaceAll(RegExp(r'^-+|-+$'), '');
@@ -177,6 +186,7 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
     final descriptionController = TextEditingController(
       text: record.description,
     );
+    final categoryController = TextEditingController(text: record.category);
     try {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -204,6 +214,17 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('qr-library-category-input'),
+                  controller: categoryController,
+                  maxLength: 40,
+                  decoration: const InputDecoration(
+                    labelText: 'Categoria',
+                    hintText: 'Ex.: Trabalho, Pessoal, Estoque',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
               ],
             ),
           ),
@@ -228,6 +249,8 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
         content: record.content,
         name: nameController.text.trim(),
         description: descriptionController.text.trim(),
+        isFavorite: record.isFavorite,
+        category: categoryController.text.trim(),
         createdAt: record.createdAt,
       );
       final success = await widget.repository.updateById(updated);
@@ -252,6 +275,84 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
     } finally {
       nameController.dispose();
       descriptionController.dispose();
+      categoryController.dispose();
+    }
+  }
+
+  Future<void> _toggleFavorite(QrRecord record) async {
+    final updated = QrRecord(
+      id: record.id,
+      operation: record.operation,
+      symbology: record.symbology,
+      contentType: record.contentType,
+      content: record.content,
+      name: record.name,
+      description: record.description,
+      isFavorite: !record.isFavorite,
+      category: record.category,
+      createdAt: record.createdAt,
+      revision: record.revision,
+    );
+    try {
+      final success = await widget.repository.updateById(updated);
+      if (!mounted) return;
+      if (!success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('O QR Code não foi encontrado.')),
+        );
+        return;
+      }
+      _reload();
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível atualizar o favorito.'),
+          ),
+        );
+      }
+    }
+  }
+
+  void _recreate(QrRecord record) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => QrCreatePage(
+          service: QrCreationService(widget.repository),
+          onRecordCreated: _reload,
+          capabilities: widget.capabilities,
+          initialContent: record.content,
+          initialContentType: record.contentType,
+          initialName: record.name,
+          initialDescription: record.description,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _duplicate(QrRecord record) async {
+    try {
+      final duplicate = QrRecord.created(
+        content: record.content,
+        contentType: record.contentType,
+        name: record.name.trim().isEmpty
+            ? 'Cópia de QR Code'
+            : '${record.name} (cópia)',
+        description: record.description,
+        category: record.category,
+      );
+      await widget.repository.insert(duplicate);
+      if (!mounted) return;
+      _reload();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cópia criada na biblioteca.')),
+      );
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível duplicar o QR Code.')),
+        );
+      }
     }
   }
 
@@ -400,6 +501,32 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
     );
   }
 
+  Widget _categoryFilter(List<String> categories) {
+    final selected = categories.contains(_category) ? _category : 'all';
+    return DropdownButtonFormField<String>(
+      key: const ValueKey('qr-library-category-filter'),
+      initialValue: selected,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Categoria',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      items: [
+        const DropdownMenuItem(
+          value: 'all',
+          child: Text('Todas as categorias'),
+        ),
+        for (final category in categories)
+          DropdownMenuItem(
+            value: category,
+            child: Text(category, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (value) => setState(() => _category = value ?? 'all'),
+    );
+  }
+
   String _date(DateTime value) {
     final local = value.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
@@ -408,9 +535,10 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).height < 700;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.all(compact ? 12 : 20),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 850),
@@ -422,7 +550,9 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                     Expanded(
                       child: Text(
                         'Biblioteca de QR Codes',
-                        style: Theme.of(context).textTheme.headlineMedium,
+                        style: compact
+                            ? Theme.of(context).textTheme.titleLarge
+                            : Theme.of(context).textTheme.headlineMedium,
                       ),
                     ),
                     IconButton(
@@ -432,30 +562,33 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                     ),
                   ],
                 ),
-                const Text(
-                  'QR Codes criados e salvos neste dispositivo. Leituras ficam no Histórico.',
-                ),
-                const SizedBox(height: 12),
+                if (!compact)
+                  const Text(
+                    'QR Codes criados e salvos neste dispositivo. Leituras ficam no Histórico.',
+                  ),
+                SizedBox(height: compact ? 6 : 12),
                 TextField(
                   key: const ValueKey('qr-library-search'),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Buscar nome, conteúdo ou tipo',
-                    prefixIcon: Icon(Icons.search),
-                    border: OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.search),
+                    border: const OutlineInputBorder(),
+                    isDense: compact,
                   ),
                   onChanged: (value) =>
                       setState(() => _query = value.trim().toLowerCase()),
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: compact ? 4 : 8),
                 Row(
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         key: const ValueKey('qr-library-filter'),
                         initialValue: _type,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Tipo',
-                          border: OutlineInputBorder(),
+                          border: const OutlineInputBorder(),
+                          isDense: compact,
                         ),
                         items: const [
                           DropdownMenuItem(
@@ -489,7 +622,20 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                SizedBox(height: compact ? 2 : 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilterChip(
+                    key: const ValueKey('qr-library-favorites-filter'),
+                    avatar: const Icon(Icons.star_rounded, size: 18),
+                    label: const Text('Somente favoritos'),
+                    visualDensity: compact ? VisualDensity.compact : null,
+                    selected: _favoritesOnly,
+                    onSelected: (value) =>
+                        setState(() => _favoritesOnly = value),
+                  ),
+                ),
+                SizedBox(height: compact ? 4 : 12),
                 Expanded(
                   child: FutureBuilder<List<QrRecord>>(
                     future: _records,
@@ -516,24 +662,46 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                         );
                       }
                       final all = snapshot.data ?? const <QrRecord>[];
+                      final categories =
+                          all
+                              .map((record) => record.category.trim())
+                              .where((category) => category.isNotEmpty)
+                              .toSet()
+                              .toList()
+                            ..sort();
+                      final selectedCategory = categories.contains(_category)
+                          ? _category
+                          : 'all';
                       final filtered = all.where((record) {
                         final matchesQuery =
                             _query.isEmpty ||
                             record.content.toLowerCase().contains(_query) ||
                             record.name.toLowerCase().contains(_query) ||
                             record.description.toLowerCase().contains(_query) ||
+                            record.category.toLowerCase().contains(_query) ||
                             record.contentType.toLowerCase().contains(_query) ||
                             record.id.toLowerCase().contains(_query);
                         return matchesQuery &&
-                            (_type == 'all' || record.contentType == _type);
+                            (_type == 'all' || record.contentType == _type) &&
+                            (!_favoritesOnly || record.isFavorite) &&
+                            (selectedCategory == 'all' ||
+                                record.category == selectedCategory);
                       }).toList();
                       if (filtered.isEmpty) {
-                        return Center(
-                          child: Text(
-                            all.isEmpty
-                                ? 'Sua biblioteca esta vazia. Crie e salve um QR Code.'
-                                : 'Nenhum QR Code corresponde a busca.',
-                          ),
+                        return Column(
+                          children: [
+                            _categoryFilter(categories),
+                            const SizedBox(height: 12),
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  all.isEmpty
+                                      ? 'Sua biblioteca esta vazia. Crie e salve um QR Code.'
+                                      : 'Nenhum QR Code corresponde aos filtros.',
+                                ),
+                              ),
+                            ),
+                          ],
                         );
                       }
                       if (_oldestFirst) {
@@ -546,9 +714,11 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                           .length;
                       return Column(
                         children: [
+                          _categoryFilter(categories),
+                          const SizedBox(height: 4),
                           Wrap(
                             spacing: 8,
-                            runSpacing: 4,
+                            runSpacing: 0,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
@@ -677,7 +847,7 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                               ],
                             ],
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 2),
                           Expanded(
                             child: ListView.separated(
                               itemCount: filtered.length,
@@ -716,6 +886,15 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                                         Text(
                                           '${record.contentType.toUpperCase()} • ${_date(record.createdAt)}',
                                         ),
+                                        if (record.category.trim().isNotEmpty)
+                                          Chip(
+                                            key: ValueKey(
+                                              'qr-library-category-${record.id}',
+                                            ),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            label: Text(record.category),
+                                          ),
                                         if (record.description
                                             .trim()
                                             .isNotEmpty)
@@ -727,48 +906,89 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                                       ],
                                     ),
                                     onTap: () => _details(record),
-                                    trailing: PopupMenuButton<String>(
-                                      tooltip: 'Acoes do QR Code',
-                                      onSelected: (action) {
-                                        if (action == 'copy') {
-                                          _copy(record);
-                                        }
-                                        if (action == 'details') {
-                                          _details(record);
-                                        }
-                                        if (action == 'edit') {
-                                          _editMetadata(record);
-                                        }
-                                        if (action == 'export') {
-                                          _exportPng(record);
-                                        }
-                                        if (action == 'delete') {
-                                          _delete(record);
-                                        }
-                                      },
-                                      itemBuilder: (_) => const [
-                                        PopupMenuItem(
-                                          value: 'details',
-                                          child: Text('Ver detalhes'),
-                                        ),
-                                        PopupMenuItem(
-                                          value: 'edit',
-                                          child: Text(
-                                            'Editar nome e descricao',
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          key: ValueKey(
+                                            'qr-library-favorite-${record.id}',
+                                          ),
+                                          tooltip: record.isFavorite
+                                              ? 'Remover dos favoritos'
+                                              : 'Adicionar aos favoritos',
+                                          onPressed: () =>
+                                              _toggleFavorite(record),
+                                          icon: Icon(
+                                            record.isFavorite
+                                                ? Icons.star_rounded
+                                                : Icons.star_outline_rounded,
+                                            color: record.isFavorite
+                                                ? Theme.of(context)
+                                                      .colorScheme
+                                                      .tertiary
+                                                : null,
                                           ),
                                         ),
+                                        PopupMenuButton<String>(
+                                          tooltip: 'Acoes do QR Code',
+                                          onSelected: (action) {
+                                            if (action == 'copy') {
+                                              _copy(record);
+                                            }
+                                            if (action == 'details') {
+                                              _details(record);
+                                            }
+                                            if (action == 'duplicate') {
+                                              _duplicate(record);
+                                            }
+                                            if (action == 'recreate') {
+                                              _recreate(record);
+                                            }
+                                            if (action == 'edit') {
+                                              _editMetadata(record);
+                                            }
+                                            if (action == 'export') {
+                                              _exportPng(record);
+                                            }
+                                            if (action == 'delete') {
+                                              _delete(record);
+                                            }
+                                          },
+                                          itemBuilder: (_) => const [
+                                            PopupMenuItem(
+                                              value: 'details',
+                                              child: Text('Ver detalhes'),
+                                            ),
+                                            PopupMenuItem(
+                                              value: 'duplicate',
+                                              child: Text('Duplicar QR Code'),
+                                            ),
+                                            PopupMenuItem(
+                                              value: 'recreate',
+                                              child: Text(
+                                                'Recriar / editar conteúdo',
+                                              ),
+                                            ),
+                                            PopupMenuItem(
+                                              value: 'edit',
+                                              child: Text(
+                                                'Editar nome e descricao',
+                                              ),
+                                            ),
 
-                                        PopupMenuItem(
-                                          value: 'copy',
-                                          child: Text('Copiar conteudo'),
-                                        ),
-                                        PopupMenuItem(
-                                          value: 'export',
-                                          child: Text('Exportar PNG'),
-                                        ),
-                                        PopupMenuItem(
-                                          value: 'delete',
-                                          child: Text('Excluir'),
+                                            PopupMenuItem(
+                                              value: 'copy',
+                                              child: Text('Copiar conteudo'),
+                                            ),
+                                            PopupMenuItem(
+                                              value: 'export',
+                                              child: Text('Exportar PNG'),
+                                            ),
+                                            PopupMenuItem(
+                                              value: 'delete',
+                                              child: Text('Excluir'),
+                                            ),
+                                          ],
                                         ),
                                       ],
                                     ),

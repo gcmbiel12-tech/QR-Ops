@@ -63,7 +63,7 @@ class SupabaseQrSyncTransport implements QrSyncPullTransport {
     final rows = await client
         .from('qr_records')
         .select(
-          'id, operation_type, symbology, content_type, content, name, description, created_at, revision',
+          'id, operation_type, symbology, content_type, content, name, description, is_favorite, category, created_at, revision',
         )
         .eq('author_id', ownerId)
         .order('updated_at', ascending: true)
@@ -120,6 +120,8 @@ class SupabaseQrSyncTransport implements QrSyncPullTransport {
           'content': record.content,
           'name': record.name,
           'description': record.description,
+          'is_favorite': record.isFavorite,
+          'category': record.category,
           'created_at': record.createdAt.toUtc().toIso8601String(),
         },
     };
@@ -141,6 +143,8 @@ class SupabaseQrSyncTransport implements QrSyncPullTransport {
       content: row['content'] as String,
       name: row['name'] as String? ?? '',
       description: row['description'] as String? ?? '',
+      isFavorite: row['is_favorite'] as bool? ?? false,
+      category: row['category'] as String? ?? '',
       createdAt: DateTime.parse(row['created_at'] as String).toUtc(),
       revision: (row['revision'] as num?)?.toInt() ?? 1,
     );

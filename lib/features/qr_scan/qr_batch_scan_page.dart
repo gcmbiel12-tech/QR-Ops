@@ -1,13 +1,17 @@
 import 'dart:convert';
 
 import 'package:file_saver/file_saver.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
+import 'qr_image_decoder.dart';
+import 'qr_scanner_zoom_control.dart';
 
 class QrBatchScanPage extends StatefulWidget {
   const QrBatchScanPage({
@@ -32,6 +36,11 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
   bool _allowDuplicates = false;
   bool _saving = false;
   String? _message;
+
+  bool get _supportsZoom =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
   String? _pendingValue;
 
   @override
@@ -82,6 +91,19 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
     }
   }
 
+  Future<void> _setZoomScale(double value) async {
+    try {
+      await _controller.setZoomScale(value);
+    } on Object {
+      if (mounted) {
+        setState(
+          () =>
+              _message = 'O controle de zoom não está disponível nesta câmera.',
+        );
+      }
+    }
+  }
+
   Future<void> _toggleTorch() async {
     if (!_running || _controller.value.torchState == TorchState.unavailable) {
       return;
@@ -108,19 +130,78 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
   void _capturePending() {
     final value = _pendingValue;
     if (!_running || _finished || value == null) return;
+    _addCapturedValue(value, source: 'câmera');
+  }
+
+  void _addCapturedValue(String value, {required String source}) {
     if (!_allowDuplicates && !_seen.add(value)) {
       setState(() {
         _pendingValue = null;
-        _message = 'C\u00f3digo duplicado ignorado.';
+        _message = 'Código duplicado ignorado.';
       });
       return;
     }
+
     _seen.add(value);
     setState(() {
       _items.add(value);
       _pendingValue = null;
-      _message = 'C\u00f3digo capturado. Posicione o pr\u00f3ximo QR Code na mira e pressione Capturar.';
+      _message = source == 'imagem' ? 'Código da imagem adicionado ao lote.' : 'Código capturado. Posicione o próximo QR Code na mira e pressione Capturar.';
     });
+  }
+
+  Future<void> _pickImage() async {
+    if (_running || _finished || _saving) return;
+
+    try {
+      final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (!mounted || image == null) return;
+      if (await image.length() > maxQrImageBytes) {
+        if (mounted) {
+          setState(() => _message = 'A imagem excede o limite de 20 MB.');
+        }
+        return;
+      }
+
+      final bytes = await image.readAsBytes();
+      if (bytes.isEmpty || bytes.length > maxQrImageBytes) {
+        setState(
+          () => _message = bytes.isEmpty
+              ? 'A imagem selecionada está vazia.'
+              : 'A imagem excede o limite de 20 MB.',
+        );
+        return;
+      }
+
+      String value;
+      if (!kIsWeb && image.path.isNotEmpty) {
+        final capture = await _controller.analyzeImage(image.path);
+        final barcode = capture?.barcodes
+            .where((item) => item.rawValue?.trim().isNotEmpty ?? false)
+            .firstOrNull;
+        value = barcode?.rawValue?.trim() ?? '';
+      } else {
+        value = decodeQrFromImageBytes(bytes);
+      }
+
+      if (!mounted) return;
+      if (value.isEmpty) {
+        setState(
+          () => _message = 'Nenhum QR Code ou código de barras legível foi encontrado na imagem.',
+        );
+        return;
+      }
+
+      _addCapturedValue(value, source: 'imagem');
+    } on Object {
+      if (mounted) {
+        setState(
+          () => _message = kIsWeb
+              ? 'Não foi possível ler o QR Code da imagem selecionada.'
+              : 'Não foi possível ler o código da imagem selecionada. Tente outra imagem.',
+        );
+      }
+    }
   }
 
   Future<void> _finish() async {
@@ -358,9 +439,21 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                                   ),
                                   IgnorePointer(
                                     child: CustomPaint(
-                                      painter: _BatchScanReticlePainter(),
+                                      painter: _BatchScanReticlePainter(
+                                        isDetected: _pendingValue != null,
+                                      ),
                                     ),
                                   ),
+                                  if (_running && _supportsZoom)
+                                    Positioned(
+                                      bottom: 10,
+                                      left: 12,
+                                      right: 12,
+                                      child: QrScannerZoomControl(
+                                        valueListenable: _controller,
+                                        onChanged: _setZoomScale,
+                                      ),
+                                    ),
                                   if (_pendingValue != null)
                                     const Positioned(
                                       top: 12,
@@ -436,6 +529,13 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    if (!_running && !_finished)
+                      OutlinedButton.icon(
+                        key: const ValueKey('qr-batch-scan-pick-image'),
+                        onPressed: _saving ? null : _pickImage,
+                        icon: const Icon(Icons.photo_library_outlined),
+                        label: const Text('Adicionar imagem'),
+                      ),
                     if (!_running && !_finished)
                       FilledButton.icon(
                         key: const ValueKey('qr-batch-scan-start'),
@@ -561,6 +661,10 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
 }
 
 class _BatchScanReticlePainter extends CustomPainter {
+  const _BatchScanReticlePainter({this.isDetected = false});
+
+  final bool isDetected;
+
   @override
   void paint(Canvas canvas, Size size) {
     final side = size.height * 0.72;
@@ -576,15 +680,15 @@ class _BatchScanReticlePainter extends CustomPainter {
       ..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(12)));
     canvas.drawPath(cutout, shade);
     final border = Paint()
-      ..color = Colors.white
+      ..color = isDetected ? Colors.greenAccent : Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
+      ..strokeWidth = 2.5;
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(12)),
       border,
     );
     final guideLine = Paint()
-      ..color = Colors.redAccent
+      ..color = isDetected ? Colors.greenAccent : Colors.redAccent
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
     canvas.drawLine(
@@ -617,5 +721,6 @@ class _BatchScanReticlePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _BatchScanReticlePainter oldDelegate) => false;
+  bool shouldRepaint(covariant _BatchScanReticlePainter oldDelegate) =>
+      oldDelegate.isDetected != isDetected;
 }

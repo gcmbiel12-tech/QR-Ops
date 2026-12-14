@@ -7,12 +7,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import 'qr_batch_scan_page.dart';
 import 'qr_image_decoder.dart';
 import 'qr_pdf_decoder.dart';
+import 'qr_scanner_zoom_control.dart';
 import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
@@ -75,6 +77,11 @@ class _QrScanPageState extends State<QrScanPage> {
       kIsWeb ||
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
+
+  bool get _supportsZoom =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   bool get _supportsFileDrop =>
       kIsWeb ||
@@ -257,6 +264,19 @@ class _QrScanPageState extends State<QrScanPage> {
     _acceptResult(candidate);
   }
 
+  Future<void> _setZoomScale(double value) async {
+    try {
+      await _controller.setZoomScale(value);
+    } on Object {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('O controle de zoom não está disponível nesta câmera.'),
+        ),
+      );
+    }
+  }
+
   void _provideDetectionFeedback() {
     if (kIsWeb ||
         (defaultTargetPlatform != TargetPlatform.android &&
@@ -267,24 +287,49 @@ class _QrScanPageState extends State<QrScanPage> {
     unawaited(HapticFeedback.mediumImpact().catchError((_) {}));
   }
 
-  Future<void> _pickFileAndScan() async {
+  Future<void> _pickImageAndScan() async {
+    if (!mounted || !widget.isActive || _hasRead || _isStarting) return;
+
+    try {
+      final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (!mounted || image == null || !widget.isActive) return;
+      if (await image.length() > maxQrImageBytes) {
+        if (mounted) {
+          setState(() => _errorMessage = 'A imagem excede o limite de 20 MB.');
+        }
+        return;
+      }
+
+      await _processFileBytes(
+        image.name,
+        await image.readAsBytes(),
+        path: kIsWeb ? null : image.path,
+      );
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _isStarting = false;
+        _errorMessage = 'Não foi possível abrir a galeria de imagens.';
+      });
+    }
+  }
+
+  Future<void> _pickPdfAndScan() async {
     if (!mounted || !widget.isActive || _hasRead || _isStarting) return;
 
     try {
       final selection = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const [
-          'png',
-          'jpg',
-          'jpeg',
-          'webp',
-          'bmp',
-          'gif',
-          if (kIsWeb) 'pdf',
-        ],
+        allowedExtensions: const ['pdf'],
       );
       if (!mounted || selection.isEmpty || !widget.isActive) return;
+
       final file = selection.single;
+      final fileSize = await file.length();
+      if (fileSize != null && fileSize > maxQrPdfBytes) {
+        setState(() => _errorMessage = 'O PDF excede o limite de 100 MB.');
+        return;
+      }
       await _processFileBytes(
         file.name,
         await file.readAsBytes(),
@@ -294,7 +339,7 @@ class _QrScanPageState extends State<QrScanPage> {
       if (!mounted) return;
       setState(() {
         _isStarting = false;
-        _errorMessage = 'Não foi possível abrir o arquivo selecionado.';
+        _errorMessage = 'Não foi possível abrir o arquivo PDF selecionado.';
       });
     }
   }
@@ -431,6 +476,16 @@ class _QrScanPageState extends State<QrScanPage> {
     }
 
     try {
+      final isPdf = selectedFile.name.toLowerCase().endsWith('.pdf');
+      final maxBytes = isPdf ? maxQrPdfBytes : maxQrImageBytes;
+      if (await selectedFile.length() > maxBytes) {
+        setState(() {
+          _errorMessage = isPdf
+              ? 'O PDF excede o limite de 100 MB.'
+              : 'A imagem excede o limite de 20 MB.';
+        });
+        return;
+      }
       await _processFileBytes(
         selectedFile.name,
         await selectedFile.readAsBytes(),
@@ -1001,67 +1056,75 @@ class _QrScanPageState extends State<QrScanPage> {
   Widget _buildDropZone() {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final enabled = !_isStarting && !_hasRead;
 
-    Widget uploadArea = InkWell(
-      key: const ValueKey('qr-scan-file-upload'),
-      onTap: _isStarting || _hasRead ? null : _pickFileAndScan,
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        height: 76,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: _isDraggingImage
-              ? colorScheme.primaryContainer
-              : colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: _isDraggingImage
-                ? colorScheme.primary
-                : colorScheme.outlineVariant,
-            width: _isDraggingImage ? 2 : 1,
-          ),
-        ),
-        child: Row(
+    Widget uploadArea = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
           children: [
-            Icon(
-              _isDraggingImage
-                  ? Icons.file_download_done_outlined
-                  : Icons.upload_file_outlined,
-              color: colorScheme.primary,
-              size: 28,
+            OutlinedButton.icon(
+              key: const ValueKey('qr-scan-pick-image'),
+              onPressed: enabled ? _pickImageAndScan : null,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Imagem'),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _isDraggingImage
-                        ? 'Solte o arquivo para iniciar'
-                        : kIsWeb
-                        ? 'Enviar imagem ou PDF'
-                        : 'Enviar imagem',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Arraste aqui ou toque para selecionar',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
+            if (kIsWeb)
+              OutlinedButton.icon(
+                key: const ValueKey('qr-scan-pick-pdf'),
+                onPressed: enabled ? _pickPdfAndScan : null,
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('PDF'),
               ),
-            ),
-            Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant),
           ],
         ),
-      ),
+        if (_supportsFileDrop) ...[
+          const SizedBox(height: 10),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            height: 58,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: _isDraggingImage
+                  ? colorScheme.primaryContainer
+                  : colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _isDraggingImage
+                    ? colorScheme.primary
+                    : colorScheme.outlineVariant,
+                width: _isDraggingImage ? 2 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _isDraggingImage
+                      ? Icons.file_download_done_outlined
+                      : Icons.upload_file_outlined,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _isDraggingImage
+                        ? 'Solte o arquivo para iniciar'
+                        : 'Ou arraste uma imagem ou PDF aqui',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
 
     if (_supportsFileDrop) {
       uploadArea = DropTarget(
-        enable: widget.isActive && !_hasRead && !_isStarting,
+        enable: widget.isActive && enabled,
         onDragEntered: (_) {
           if (mounted) setState(() => _isDraggingImage = true);
         },
@@ -1116,20 +1179,24 @@ class _QrScanPageState extends State<QrScanPage> {
                   if (_cameraEnabled)
                     IgnorePointer(
                       child: Center(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          width: 220,
-                          height: 220,
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: _pendingCameraResult == null
-                                  ? Colors.white
-                                  : Colors.greenAccent,
-                              width: 3,
+                        child: SizedBox(
+                          width: 240,
+                          height: 240,
+                          child: CustomPaint(
+                            painter: _ScanReticlePainter(
+                              isDetected: _pendingCameraResult != null,
                             ),
-                            borderRadius: BorderRadius.circular(20),
                           ),
                         ),
+                      ),
+                    ),
+                  if (_cameraEnabled && _supportsZoom)
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: QrScannerZoomControl(
+                        valueListenable: _controller,
+                        onChanged: (value) => unawaited(_setZoomScale(value)),
                       ),
                     ),
                   if (_cameraEnabled)
@@ -1540,6 +1607,67 @@ class _ResultCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ScanReticlePainter extends CustomPainter {
+  const _ScanReticlePainter({required this.isDetected});
+
+  final bool isDetected;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = size.shortestSide * 0.78;
+    final rect = Rect.fromCenter(
+      center: size.center(Offset.zero),
+      width: side,
+      height: side,
+    );
+    final border = Paint()
+      ..color = isDetected ? Colors.greenAccent : Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(18)),
+      border,
+    );
+
+    final line = Paint()
+      ..color = isDetected ? Colors.greenAccent : Colors.redAccent
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(rect.left + 12, rect.center.dy),
+      Offset(rect.right - 12, rect.center.dy),
+      line,
+    );
+
+    final corners = Paint()
+      ..color = Colors.greenAccent
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+    const length = 26.0;
+    for (final corner in [
+      rect.topLeft,
+      rect.topRight,
+      rect.bottomLeft,
+      rect.bottomRight,
+    ]) {
+      final dx = corner == rect.topLeft || corner == rect.bottomLeft
+          ? length
+          : -length;
+      final dy = corner == rect.topLeft || corner == rect.topRight
+          ? length
+          : -length;
+      canvas
+        ..drawLine(corner, corner.translate(dx, 0), corners)
+        ..drawLine(corner, corner.translate(0, dy), corners);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ScanReticlePainter oldDelegate) =>
+      oldDelegate.isDetected != isDetected;
 }
 
 class _MessageCard extends StatelessWidget {
