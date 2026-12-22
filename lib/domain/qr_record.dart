@@ -91,6 +91,22 @@ class QrRecord {
   final DateTime createdAt;
   final int revision;
 
+  /// A new, never-synced record holding this version of the content.
+  QrRecord asDeviceCopy() => QrRecord(
+    id: _uuid.v4(),
+    operation: operation,
+    symbology: symbology,
+    contentType: contentType,
+    content: content,
+    name: name.trim().isEmpty
+        ? 'Versão deste dispositivo'
+        : '$name (deste dispositivo)',
+    description: description,
+    isFavorite: isFavorite,
+    category: category,
+    createdAt: createdAt,
+  );
+
   QrRecord withRevision(int value) => QrRecord(
     id: id,
     operation: operation,

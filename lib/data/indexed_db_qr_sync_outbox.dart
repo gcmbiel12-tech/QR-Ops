@@ -235,7 +235,17 @@ class IndexedDbQrSyncOutbox implements PersistentQrSyncOutbox {
   }
 
   @override
-  Future<int> deleteAllForOwner(String ownerId) async {
+  Future<int> deleteAllForOwner(String ownerId) =>
+      _deleteWhere((row) => row['owner_id'] == ownerId);
+
+  @override
+  Future<void> deleteForRecord(String ownerId, String recordId) => _deleteWhere(
+    (row) => row['owner_id'] == ownerId && row['record_id'] == recordId,
+  );
+
+  Future<int> _deleteWhere(
+    bool Function(Map<Object?, Object?> row) matches,
+  ) async {
     final database = await _openDatabase();
     final transaction = database.transaction(_storeName, idbModeReadWrite);
     final store = transaction.objectStore(_storeName);
@@ -245,12 +255,10 @@ class IndexedDbQrSyncOutbox implements PersistentQrSyncOutbox {
       for (final value in rows) {
         if (value is! Map) continue;
         final row = Map<Object?, Object?>.from(value);
-        if (row['owner_id'] != ownerId) continue;
-        final key = row['idempotency_key'];
-        if (key is String) {
-          await store.delete(_storageKey(ownerId, key));
-          deleted++;
-        }
+        final key = row['storage_key'];
+        if (key is! String || !matches(row)) continue;
+        await store.delete(key);
+        deleted++;
       }
       await transaction.completed;
       return deleted;

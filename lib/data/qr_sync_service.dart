@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/qr_record.dart';
@@ -17,6 +18,15 @@ class QrSyncService {
   final PersistentQrSyncOutbox outbox;
   final QrSyncTransport transport;
   final SyncOwnerContext ownerContext;
+
+  /// Changes when screens showing account data or sync notices should reload.
+  final ValueNotifier<int> changes = ValueNotifier(0);
+
+  final Map<String, Future<QrSyncReport>> _running = {};
+  final Set<String> _syncedOwners = {};
+
+  // Revisions already stored locally, so each cycle only writes what changed.
+  final Map<String, Map<String, int>> _appliedRevisions = {};
 
   void _requireCurrentOwner(String ownerId) {
     if (ownerContext.userId != ownerId) {
@@ -57,6 +67,7 @@ class QrSyncService {
 
   /// Explicitly claims eligible unowned records for this account, then queues
   /// eligible QR records with stable keys so interrupted imports can resume.
+  /// OCR texts are claimed too, but stay on this device and are never queued.
   Future<int> importLocalRecords({
     required String ownerId,
     required bool consentGranted,
@@ -103,6 +114,7 @@ class QrSyncService {
       await outbox.enqueue(mutation);
       enqueued++;
     }
+    if (records.isNotEmpty) changes.value++;
     return enqueued;
   }
 
@@ -128,7 +140,55 @@ class QrSyncService {
 
   Future<int> pendingCount(String ownerId) => outbox.pendingCount(ownerId);
 
-  Future<QrSyncReport> syncOnce(String ownerId) async {
+  /// Overlapping calls for the same account share a single run.
+  Future<QrSyncReport> syncOnce(String ownerId) {
+    final running = _running[ownerId];
+    if (running != null) return running;
+    final run = _syncOnce(ownerId);
+    _running[ownerId] = run;
+    return run.whenComplete(() => _running.remove(ownerId));
+  }
+
+  Future<List<QrSyncConflict>> conflicts(String ownerId) async {
+    _requireCurrentOwner(ownerId);
+    final recordIds = (await outbox.allForOwner(ownerId))
+        .where((mutation) => mutation.isConflict)
+        .map((mutation) => mutation.recordId)
+        .toSet();
+    final result = <QrSyncConflict>[];
+    for (final id in recordIds) {
+      final local = await localRepository.findById(id);
+      _requireCurrentOwner(ownerId);
+      result.add(QrSyncConflict(recordId: id, localRecord: local));
+    }
+    return result;
+  }
+
+  /// Drops the refused changes so the next sync restores the cloud version.
+  /// With [QrSyncConflictChoice.keepBoth] this device's version is first saved
+  /// as a new record, so nothing is lost if the operation is interrupted.
+  Future<void> resolveConflict(
+    String ownerId,
+    String recordId,
+    QrSyncConflictChoice choice,
+  ) async {
+    try {
+      await _running[ownerId];
+    } on Object {
+      // Only waiting for the current run to finish; its caller handles errors.
+    }
+    _requireCurrentOwner(ownerId);
+    if (choice == QrSyncConflictChoice.keepBoth) {
+      final local = await localRepository.findById(recordId);
+      _requireCurrentOwner(ownerId);
+      if (local != null) await localRepository.insert(local.asDeviceCopy());
+    }
+    await outbox.deleteForRecord(ownerId, recordId);
+    _appliedRevisions.remove(ownerId);
+    changes.value++;
+  }
+
+  Future<QrSyncReport> _syncOnce(String ownerId) async {
     if (ownerId.trim().isEmpty)
       throw StateError('É necessária uma conta autenticada.');
     _requireCurrentOwner(ownerId);
@@ -170,21 +230,31 @@ class QrSyncService {
       );
       _requireCurrentOwner(ownerId);
       final localStore = localRepository as QrSyncLocalStore;
+      final applied = _appliedRevisions.putIfAbsent(ownerId, () => {});
       for (final record in snapshot.records) {
-        if (protectedRecordIds.contains(record.id)) continue;
+        if (protectedRecordIds.contains(record.id) ||
+            applied[record.id] == record.revision) {
+          continue;
+        }
         _requireCurrentOwner(ownerId);
         await localStore.applyRemoteRecord(record, ownerId: ownerId);
+        applied[record.id] = record.revision;
       }
       for (final tombstone in snapshot.tombstones.entries) {
-        if (protectedRecordIds.contains(tombstone.key)) continue;
+        if (protectedRecordIds.contains(tombstone.key) ||
+            applied[tombstone.key] == tombstone.value) {
+          continue;
+        }
         _requireCurrentOwner(ownerId);
         await localStore.applyRemoteDelete(
           tombstone.key,
           revision: tombstone.value,
           ownerId: ownerId,
         );
+        applied[tombstone.key] = tombstone.value;
       }
     }
+    if (_syncedOwners.add(ownerId) || report.conflicts > 0) changes.value++;
     if (report.deferred == 0) {
       _requireCurrentOwner(ownerId);
       final preferences = await SharedPreferences.getInstance();
@@ -204,6 +274,8 @@ class QrSyncService {
       await (localRepository as QrSyncLocalStore).deleteAllForOwner(normalized);
     }
     await outbox.deleteAllForOwner(normalized);
+    _appliedRevisions.remove(normalized);
+    _syncedOwners.remove(normalized);
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_enabledKey(normalized));
     await preferences.remove('qr_ops_sync_paused_$normalized');
@@ -233,7 +305,7 @@ class QrSyncService {
             !queuedIds.contains(record.id))
           record.id: record,
       for (final record in unowned)
-        if (record.operation != QrRecordOperation.ocr) record.id: record,
+        record.id: record,
     }.values.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return List.unmodifiable(candidates.take(1000));
   }

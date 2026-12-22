@@ -199,6 +199,9 @@ class _FakeAuthGateway implements QrAuthGateway {
   _FakeAuthGateway(this._currentUser);
 
   QrAuthUser? _currentUser;
+  final recovery = StreamController<QrPasswordRecoveryEvent>.broadcast();
+  final updatedPasswords = <String>[];
+
   final StreamController<QrAuthUser?> _controller =
       StreamController<QrAuthUser?>.broadcast(sync: true);
 
@@ -214,6 +217,15 @@ class _FakeAuthGateway implements QrAuthGateway {
   }
 
   Future<void> dispose() => _controller.close();
+
+  @override
+  Stream<QrPasswordRecoveryEvent> get passwordRecoveryEvents =>
+      recovery.stream;
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    updatedPasswords.add(newPassword);
+  }
 
   @override
   Future<void> deleteAccount() async {}

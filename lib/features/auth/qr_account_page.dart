@@ -11,6 +11,7 @@ import '../../domain/qr_ops_plan.dart';
 import '../../data/qr_sync_service.dart';
 import 'qr_plan_summary_card.dart';
 import 'qr_storage_summary_card.dart';
+import 'qr_sync_notice_card.dart';
 
 class QrAccountPage extends StatefulWidget {
   const QrAccountPage({
@@ -82,7 +83,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
           await auth.sendPasswordReset(email: _email.text);
           if (mounted) {
             setState(
-              () => _message = 'Se o endereço estiver cadastrado, as instruções de recuperação serão enviadas conforme a configuração do projeto.',
+              () => _message = 'Se o endereço estiver cadastrado, as instruções de recuperação serão enviadas. Abra o link neste mesmo aparelho e navegador.',
             );
           }
       }
@@ -272,7 +273,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
       if (mounted) {
         setState(
           () => _message =
-              'Se o e-mail estiver habilitado para recuperação, enviaremos um link para ${user.email}.',
+              'Se o e-mail estiver habilitado para recuperação, enviaremos um link para ${user.email}. Abra-o neste mesmo aparelho e navegador.',
         );
       }
     } on AuthException catch (error) {
@@ -534,6 +535,8 @@ class _QrAccountPageState extends State<QrAccountPage> {
                           ),
                         ),
                       ),
+                      if (widget.syncService case final sync?)
+                        QrSyncNoticeCard(syncService: sync, ownerId: user.id),
                       const SizedBox(height: 16),
                       _buildPlanSummaryCard(),
                     ],

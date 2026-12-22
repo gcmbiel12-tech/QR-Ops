@@ -287,7 +287,7 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
     final normalized = ownerId.trim();
     if (normalized.isEmpty) throw ArgumentError.value(ownerId, 'ownerId');
     final rows = await _database.rawQuery(
-      "SELECT * FROM qr_records r WHERE r.owner_id IS NULL AND r.revision = 0 AND r.operation_type <> 'ocr' AND NOT EXISTS (SELECT 1 FROM qr_sync_outbox o WHERE o.record_id = r.id AND o.owner_id <> ?) ORDER BY r.created_at_ms DESC, r.id DESC LIMIT ?",
+      "SELECT * FROM qr_records r WHERE r.owner_id IS NULL AND r.revision = 0 AND NOT EXISTS (SELECT 1 FROM qr_sync_outbox o WHERE o.record_id = r.id AND o.owner_id <> ?) ORDER BY r.created_at_ms DESC, r.id DESC LIMIT ?",
       [normalized, limit],
     );
     return rows.map(_fromRow).toList(growable: false);
@@ -308,7 +308,7 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
         final batch = ids.skip(offset).take(500).toList();
         final placeholders = List.filled(batch.length, '?').join(', ');
         claimed += await txn.rawUpdate(
-          "UPDATE qr_records SET owner_id = ? WHERE id IN ($placeholders) AND owner_id IS NULL AND revision = 0 AND operation_type <> 'ocr' AND NOT EXISTS (SELECT 1 FROM qr_sync_outbox o WHERE o.record_id = qr_records.id AND o.owner_id <> ?)",
+          "UPDATE qr_records SET owner_id = ? WHERE id IN ($placeholders) AND owner_id IS NULL AND revision = 0 AND NOT EXISTS (SELECT 1 FROM qr_sync_outbox o WHERE o.record_id = qr_records.id AND o.owner_id <> ?)",
           [normalized, ...batch, normalized],
         );
       }

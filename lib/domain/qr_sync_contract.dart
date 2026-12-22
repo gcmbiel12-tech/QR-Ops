@@ -182,6 +182,9 @@ abstract interface class PersistentQrSyncOutbox implements QrSyncOutbox {
   Future<List<QrSyncMutation>> allForOwner(String ownerId);
   Future<int> pendingCount(String ownerId);
   Future<int> deleteAllForOwner(String ownerId);
+
+  /// Discards every queued operation, conflicted or not, for one record.
+  Future<void> deleteForRecord(String ownerId, String recordId);
 }
 
 abstract interface class QrSyncTransport {
@@ -225,6 +228,18 @@ abstract interface class QrSyncLocalStore {
     required String ownerId,
   });
 }
+
+/// A local change the server refused because the record changed elsewhere.
+class QrSyncConflict {
+  const QrSyncConflict({required this.recordId, this.localRecord});
+
+  final String recordId;
+
+  /// The version on this device; null when it was deleted here.
+  final QrRecord? localRecord;
+}
+
+enum QrSyncConflictChoice { useCloud, keepBoth }
 
 class QrSyncReport {
   const QrSyncReport({

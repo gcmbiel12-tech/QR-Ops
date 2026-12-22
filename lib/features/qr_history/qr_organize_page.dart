@@ -13,11 +13,15 @@ class QrOrganizePage extends StatefulWidget {
     required this.refreshToken,
     required this.isActive,
     this.capabilities = QrOpsPlans.free,
+    this.notice,
   });
   final QrRecordRepository repository;
   final int refreshToken;
   final bool isActive;
   final QrOpsPlanCapabilities capabilities;
+
+  /// Shown above the tabs, for example when items need a decision.
+  final Widget? notice;
 
   @override
   State<QrOrganizePage> createState() => _QrOrganizePageState();
@@ -48,6 +52,7 @@ class _QrOrganizePageState extends State<QrOrganizePage>
   @override
   Widget build(BuildContext context) => Column(
     children: [
+      ?widget.notice,
       Material(
         color: Colors.transparent,
         child: TabBar(

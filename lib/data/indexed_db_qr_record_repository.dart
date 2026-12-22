@@ -410,8 +410,7 @@ class IndexedDbQrRecordRepository
                   return false;
                 }
                 final row = Map<Object?, Object?>.from(value as Map);
-                return ((row['revision'] as num?)?.toInt() ?? 0) == 0 &&
-                    row['operation_type'] != 'ocr';
+                return ((row['revision'] as num?)?.toInt() ?? 0) == 0;
               })
               .map(_fromRow)
               .toList(growable: false)
@@ -454,10 +453,7 @@ class IndexedDbQrRecordRepository
           continue;
         }
         final row = Map<Object?, Object?>.from(value as Map);
-        if (((row['revision'] as num?)?.toInt() ?? 0) != 0 ||
-            row['operation_type'] == 'ocr') {
-          continue;
-        }
+        if (((row['revision'] as num?)?.toInt() ?? 0) != 0) continue;
         row['owner_id'] = normalized;
         await store.put(row);
         claimed++;

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/qr_auth_gateway.dart';
@@ -6,6 +9,10 @@ class SupabaseQrAuthGateway implements QrAuthGateway {
   SupabaseQrAuthGateway(this.client);
 
   final SupabaseClient client;
+
+  /// Opens the Android app from the recovery e-mail. It must match the intent
+  /// filter in AndroidManifest.xml and the Redirect URLs of the project.
+  static const androidRecoveryRedirect = 'qrops://reset-password';
 
   @override
   QrAuthUser? get currentUser => _mapUser(client.auth.currentUser);
@@ -38,7 +45,56 @@ class SupabaseQrAuthGateway implements QrAuthGateway {
 
   @override
   Future<void> sendPasswordReset({required String email}) async {
-    await client.auth.resetPasswordForEmail(email.trim());
+    // The link only works where it was requested, because the PKCE verifier is
+    // stored on that device. Without a redirect the project Site URL is used.
+    await client.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+          ? androidRecoveryRedirect
+          : null,
+    );
+  }
+
+  @override
+  Stream<QrPasswordRecoveryEvent> get passwordRecoveryEvents =>
+      client.auth.onAuthStateChange.transform(
+        StreamTransformer.fromHandlers(
+          handleData: (state, sink) {
+            // Other tabs receive the same event; only the one that opened the
+            // link should ask for the password.
+            if (state.event == AuthChangeEvent.passwordRecovery &&
+                !state.fromBroadcast) {
+              sink.add(QrPasswordRecoveryEvent.ready);
+            }
+          },
+          handleError: (error, stackTrace, sink) {
+            if (isRejectedLinkError(error)) {
+              sink.add(QrPasswordRecoveryEvent.linkRejected);
+            }
+          },
+        ),
+      );
+
+  @visibleForTesting
+  static bool isRejectedLinkError(Object error) {
+    if (error is! AuthException) return false;
+    const codes = {
+      'otp_expired',
+      'flow_state_expired',
+      'flow_state_not_found',
+      'bad_code_verifier',
+    };
+    final message = error.message.toLowerCase();
+    // Errors read from the link carry the specific code in statusCode.
+    return codes.contains(error.code) ||
+        codes.contains(error.statusCode) ||
+        message.contains('code verifier') ||
+        message.contains('link is invalid or has expired');
+  }
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    await client.auth.updateUser(UserAttributes(password: newPassword));
   }
 
   @override

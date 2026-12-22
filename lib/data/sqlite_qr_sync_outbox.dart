@@ -128,6 +128,14 @@ class SqliteQrSyncOutbox implements PersistentQrSyncOutbox {
     whereArgs: [ownerId],
   );
 
+  @override
+  Future<void> deleteForRecord(String ownerId, String recordId) =>
+      database.delete(
+        'qr_sync_outbox',
+        where: 'owner_id = ? AND record_id = ?',
+        whereArgs: [ownerId, recordId],
+      );
+
   bool _sameMutation(QrSyncMutation a, QrSyncMutation b) {
     return a.ownerId == b.ownerId &&
         a.recordId == b.recordId &&

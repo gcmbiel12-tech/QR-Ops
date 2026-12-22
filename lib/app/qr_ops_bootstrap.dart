@@ -85,7 +85,7 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
         _syncOwnerContext.update(user?.id);
         unawaited(_pruneHistory(repository));
         if (user != null) unawaited(_trySync(user.id));
-      });
+      }, onError: _ignoreAuthError);
       _syncTimer?.cancel();
       if (syncService != null) {
         _syncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
@@ -107,6 +107,9 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
       setState(() => _startupFailed = true);
     }
   }
+
+  // The session is unchanged; rejected links are reported by the shell.
+  void _ignoreAuthError(Object _) {}
 
   Future<void> _pruneHistory(QrRecordRepository repository) async {
     try {

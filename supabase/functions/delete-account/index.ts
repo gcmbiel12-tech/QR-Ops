@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { isRecentAuth, readLastAuthTime } from "./recent_auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,19 +27,6 @@ function readDefaultKey(variable: string): string | null {
   }
 }
 
-function readRecentAuthTime(token: string): number | null {
-  const payloadPart = token.split(".")[1];
-  if (!payloadPart) return null;
-  try {
-    const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-    const payload = JSON.parse(atob(padded)) as { auth_time?: unknown };
-    return typeof payload.auth_time === "number" ? payload.auth_time : null;
-  } catch {
-    return null;
-  }
-}
-
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -56,12 +44,7 @@ Deno.serve(async (request: Request) => {
   try {
     // The Edge Runtime validates the JWT before invoking this function.
     // Require a recent login so a stale session alone cannot delete an account.
-    const authTime = readRecentAuthTime(token);
-    if (
-      typeof authTime !== "number" ||
-      Date.now() / 1000 - authTime > 5 * 60 ||
-      authTime > Date.now() / 1000
-    ) {
+    if (!isRecentAuth(readLastAuthTime(token))) {
       return respond(401, {
         success: false,
         code: "reauthentication_required",

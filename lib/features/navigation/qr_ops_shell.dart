@@ -8,6 +8,8 @@ import '../../domain/qr_ops_plan.dart';
 import '../../data/qr_sync_service.dart';
 import '../../data/qr_plan_entitlement_service.dart';
 import '../auth/qr_account_page.dart';
+import '../auth/qr_new_password_dialog.dart';
+import '../auth/qr_sync_notice_card.dart';
 import '../home/home_page.dart';
 import '../qr_create/qr_create_page.dart';
 import '../qr_create/qr_creation_service.dart';
@@ -86,6 +88,8 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
   late final ValueNotifier<QrOpsPlanCapabilities> _capabilitiesNotifier =
       ValueNotifier(_capabilities);
   StreamSubscription<QrAuthUser?>? _planAuthSubscription;
+  StreamSubscription<QrPasswordRecoveryEvent>? _recoverySubscription;
+  String? _userId;
   Timer? _planRefreshTimer;
   int _planLoadGeneration = 0;
 
@@ -94,9 +98,15 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _creationService = QrCreationService(widget.repository);
-    _planAuthSubscription = widget.authGateway?.authStateChanges.listen(
-      (user) => _loadCapabilities(user?.id),
+    _userId = widget.authGateway?.currentUser?.id;
+    _planAuthSubscription = widget.authGateway?.authStateChanges.listen((user) {
+      _onUserChanged(user?.id);
+      _loadCapabilities(user?.id);
+    }, onError: (Object _) {});
+    _recoverySubscription = widget.authGateway?.passwordRecoveryEvents.listen(
+      _onPasswordRecovery,
     );
+    widget.syncService?.changes.addListener(_refreshRecords);
     _loadCapabilities(widget.authGateway?.currentUser?.id);
     if (widget.authGateway != null && widget.planEntitlementService != null) {
       _planRefreshTimer = Timer.periodic(const Duration(minutes: 5), (_) {
@@ -111,6 +121,50 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     final userId = widget.authGateway?.currentUser?.id;
     if (userId != null) _loadCapabilities(userId, resetToFree: false);
+  }
+
+  /// Each account sees only its own records, so lists must reload with it.
+  void _onUserChanged(String? userId) {
+    if (!mounted || userId == _userId) return;
+    setState(() {
+      _userId = userId;
+      _historyRefreshToken++;
+    });
+  }
+
+  void _refreshRecords() {
+    if (mounted) setState(() => _historyRefreshToken++);
+  }
+
+  void _onPasswordRecovery(QrPasswordRecoveryEvent event) {
+    // The event can arrive before the first frame, when opened from the link.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final auth = widget.authGateway;
+      if (!mounted || auth == null) return;
+      final messenger = ScaffoldMessenger.of(context);
+      if (event == QrPasswordRecoveryEvent.linkRejected) {
+        messenger.showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 10),
+            content: Text(
+              'Este link expirou ou foi aberto em outro navegador. Peça um novo e abra-o no mesmo aparelho e navegador em que pediu.',
+            ),
+          ),
+        );
+        return;
+      }
+      final changed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => QrNewPasswordDialog(auth: auth),
+      );
+      if (changed == true) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Senha alterada com sucesso.')),
+        );
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _loadCapabilities(
@@ -152,6 +206,8 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _planRefreshTimer?.cancel();
     _planAuthSubscription?.cancel();
+    _recoverySubscription?.cancel();
+    widget.syncService?.changes.removeListener(_refreshRecords);
     super.dispose();
   }
 
@@ -241,6 +297,7 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
                         refreshToken: _historyRefreshToken,
                         isActive: _selectedIndex == 4,
                         capabilities: _capabilities,
+                        notice: _buildSyncNotice(),
                       )
                     else
                       const SizedBox.shrink(),
@@ -260,6 +317,17 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
                 ),
         );
       },
+    );
+  }
+
+  Widget? _buildSyncNotice() {
+    final sync = widget.syncService;
+    final userId = _userId;
+    if (sync == null || userId == null) return null;
+    return QrSyncNoticeCard(
+      syncService: sync,
+      ownerId: userId,
+      canPostponeImport: true,
     );
   }
 

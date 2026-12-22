@@ -8,6 +8,10 @@ class SupabaseQrSyncTransport implements QrSyncPullTransport {
 
   final SupabaseClient client;
 
+  // Must stay at or below the API `max_rows` setting (1000), otherwise the
+  // server shortens a page and it would look like the last one.
+  static const _pageSize = 500;
+
   @override
   Future<List<QrSyncApplyResult>> applyBatch(
     String ownerId,
@@ -60,22 +64,30 @@ class SupabaseQrSyncTransport implements QrSyncPullTransport {
   @override
   Future<QrSyncSnapshot> fetchSnapshot(String ownerId) async {
     _requireOwner(ownerId);
-    final rows = await client
-        .from('qr_records')
-        .select(
-          'id, operation_type, symbology, content_type, content, name, description, is_favorite, category, created_at, revision',
-        )
-        .eq('author_id', ownerId)
-        .order('updated_at', ascending: true)
-        .limit(1000);
+    // Pages follow the unique id, so concurrent edits cannot skip a row.
+    final rows = await _fetchAll('id', (afterId) {
+      final query = client
+          .from('qr_records')
+          .select(
+            'id, operation_type, symbology, content_type, content, name, description, is_favorite, category, created_at, revision',
+          )
+          .eq('author_id', ownerId);
+      return (afterId == null ? query : query.gt('id', afterId))
+          .order('id', ascending: true)
+          .limit(_pageSize);
+    });
     final records = rows
         .map((row) => _recordFromRow(row))
         .toList(growable: false);
-    final tombstoneRows = await client
-        .from('qr_record_tombstones')
-        .select('record_id, revision')
-        .eq('owner_id', ownerId)
-        .limit(1000);
+    final tombstoneRows = await _fetchAll('record_id', (afterId) {
+      final query = client
+          .from('qr_record_tombstones')
+          .select('record_id, revision')
+          .eq('owner_id', ownerId);
+      return (afterId == null ? query : query.gt('record_id', afterId))
+          .order('record_id', ascending: true)
+          .limit(_pageSize);
+    });
     final tombstones = <String, int>{};
     for (final row in tombstoneRows) {
       final id = row['record_id'];
@@ -83,6 +95,20 @@ class SupabaseQrSyncTransport implements QrSyncPullTransport {
       if (id is String && revision is num) tombstones[id] = revision.toInt();
     }
     return QrSyncSnapshot(records: records, tombstones: tombstones);
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchAll(
+    String idColumn,
+    Future<List<Map<String, dynamic>>> Function(String? afterId) fetchPage,
+  ) async {
+    final rows = <Map<String, dynamic>>[];
+    String? afterId;
+    while (true) {
+      final page = await fetchPage(afterId);
+      rows.addAll(page);
+      if (page.length < _pageSize) return rows;
+      afterId = page.last[idColumn] as String;
+    }
   }
 
   void _requireOwner(String ownerId) {

@@ -344,6 +344,9 @@ class _FakeSyncService extends Fake implements QrSyncService {
   String? purgedOwner;
 
   @override
+  final ValueNotifier<int> changes = ValueNotifier(0);
+
+  @override
   Future<bool> isEnabled(String ownerId) async => false;
 
   @override
@@ -361,6 +364,9 @@ class _FakeSyncService extends Fake implements QrSyncService {
 class _FakeAuthGateway implements QrAuthGateway {
   final _controller = StreamController<QrAuthUser?>.broadcast(sync: true);
   QrAuthUser? _user;
+  final recovery = StreamController<QrPasswordRecoveryEvent>.broadcast();
+  final updatedPasswords = <String>[];
+
   int signInCalls = 0;
   int googleSignInCalls = 0;
   int signUpCalls = 0;
@@ -396,6 +402,15 @@ class _FakeAuthGateway implements QrAuthGateway {
   @override
   Future<void> sendPasswordReset({required String email}) async {
     resetCalls++;
+  }
+
+  @override
+  Stream<QrPasswordRecoveryEvent> get passwordRecoveryEvents =>
+      recovery.stream;
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    updatedPasswords.add(newPassword);
   }
 
   @override

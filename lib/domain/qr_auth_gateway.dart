@@ -12,6 +12,14 @@ class QrAuthUser {
   final String? provider;
 }
 
+enum QrPasswordRecoveryEvent {
+  /// The recovery link was accepted; a new password can be chosen now.
+  ready,
+
+  /// The link expired, was already used, or was opened somewhere else.
+  linkRejected,
+}
+
 /// Authentication boundary; it does not own or replace local QR storage.
 abstract interface class QrAuthGateway {
   QrAuthUser? get currentUser;
@@ -25,6 +33,10 @@ abstract interface class QrAuthGateway {
   Future<void> signUp({required String email, required String password});
 
   Future<void> sendPasswordReset({required String email});
+
+  Stream<QrPasswordRecoveryEvent> get passwordRecoveryEvents;
+
+  Future<void> updatePassword(String newPassword);
 
   Future<void> updateDisplayName(String displayName);
 
