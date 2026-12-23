@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/qr_auth_gateway.dart';
 import '../../domain/qr_record_repository.dart';
@@ -87,7 +86,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
             );
           }
       }
-    } on AuthException catch (error) {
+    } on QrAuthException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } on Object {
       if (mounted) {
@@ -110,7 +109,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
     });
     try {
       await auth.signInWithGoogle();
-    } on AuthException catch (error) {
+    } on QrAuthException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } on Object {
       if (mounted) {
@@ -247,7 +246,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
     try {
       await auth.updateDisplayName(name);
       if (mounted) setState(() => _message = 'Nome atualizado.');
-    } on AuthException catch (error) {
+    } on QrAuthException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } on Object {
       if (mounted) {
@@ -276,7 +275,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
               'Se o e-mail estiver habilitado para recuperação, enviaremos um link para ${user.email}. Abra-o neste mesmo aparelho e navegador.',
         );
       }
-    } on AuthException catch (error) {
+    } on QrAuthException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } on Object {
       if (mounted) {

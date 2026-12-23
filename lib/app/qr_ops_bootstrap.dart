@@ -1,24 +1,24 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../data/supabase_app_config.dart';
-import '../data/supabase_qr_auth_gateway.dart';
 import '../data/qr_record_repository_factory.dart';
 import '../data/qr_sync_outbox_factory.dart';
 import '../data/qr_sync_service.dart';
-import '../data/supabase_qr_sync_transport.dart';
 import '../data/qr_plan_entitlement_service.dart';
 import '../domain/qr_auth_gateway.dart';
 import '../domain/qr_record_repository.dart';
 import '../domain/sync_owner_context.dart';
 import 'qr_ops_app.dart';
+import 'qr_ops_backend.dart';
 
 class QrOpsBootstrap extends StatefulWidget {
-  const QrOpsBootstrap({super.key, this.openRepository});
+  const QrOpsBootstrap({super.key, this.openRepository, this.connectBackend});
 
   final Future<QrRecordRepository> Function()? openRepository;
+
+  /// Connects the remote services; without it the app works only locally.
+  final Future<QrOpsBackend> Function()? connectBackend;
 
   @override
   State<QrOpsBootstrap> createState() => _QrOpsBootstrapState();
@@ -49,31 +49,23 @@ class _QrOpsBootstrapState extends State<QrOpsBootstrap> {
               ))();
       QrAuthGateway? authGateway;
       QrSyncService? syncService;
-      if (SupabaseAppConfig.isConfigured) {
+      if (widget.connectBackend case final connectBackend?) {
         try {
-          SupabaseAppConfig.validate();
-          try {
-            Supabase.instance.client;
-          } on Object {
-            await Supabase.initialize(
-              url: SupabaseAppConfig.url,
-              publishableKey: SupabaseAppConfig.publishableKey,
-              authOptions: const FlutterAuthClientOptions(persistSession: true),
-            );
-          }
-          final client = Supabase.instance.client;
-          authGateway = SupabaseQrAuthGateway(client);
-          _planEntitlementService = SupabaseQrPlanEntitlementService(client);
+          final backend = await connectBackend();
+          authGateway = backend.auth;
+          _planEntitlementService = backend.planEntitlements;
           _syncOwnerContext.update(authGateway.currentUser?.id);
-          try {
-            syncService = QrSyncService(
-              localRepository: repository,
-              outbox: await openQrSyncOutbox(),
-              transport: SupabaseQrSyncTransport(client),
-              ownerContext: _syncOwnerContext,
-            );
-          } on Object {
-            // Local mode remains usable if the durable sync store cannot open.
+          if (backend.syncTransport case final transport?) {
+            try {
+              syncService = QrSyncService(
+                localRepository: repository,
+                outbox: await openQrSyncOutbox(),
+                transport: transport,
+                ownerContext: _syncOwnerContext,
+              );
+            } on Object {
+              // Local mode remains usable if the durable sync store cannot open.
+            }
           }
         } on Object {
           // Authentication is optional; local storage must remain available.

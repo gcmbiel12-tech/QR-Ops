@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/qr_auth_gateway.dart';
 
@@ -46,11 +45,9 @@ class _QrNewPasswordDialogState extends State<QrNewPasswordDialog> {
   }
 
   String _messageFor(Object error) {
-    if (error is AuthSessionMissingException) {
-      return 'O link expirou. Peça um novo link de recuperação.';
-    }
-    if (error is AuthException) {
+    if (error is QrAuthException) {
       return switch (error.code) {
+        'session_missing' => 'O link expirou. Peça um novo link de recuperação.',
         'same_password' => 'A nova senha precisa ser diferente da atual.',
         'weak_password' => 'Escolha uma senha mais forte.',
         _ => 'Não foi possível alterar a senha. Peça um novo link e tente novamente.',

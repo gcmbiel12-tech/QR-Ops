@@ -21,7 +21,7 @@ Legenda: **Implementado (automatizado)** = código e testes automatizados; **Par
 | Histórico | Persistência local por SQLite/IndexedDB | Implementado (automatizado) | Confirmar reinicialização em plataformas reais. |
 | Histórico | Busca e filtro por criado/lido | Implementado; teste de interface pendente | Filtro em memória sobre os últimos 100 registros carregados. |
 | Histórico | Excluir registro individual | Implementado | Exige confirmação. |
-| Biblioteca | Favoritos e categorias | Implementado no código / sync remoto pendente | Persistência SQLite/IndexedDB e contrato de sync atualizados; migration Supabase preparada, ainda não aplicada. |
+| Biblioteca | Favoritos e categorias | Implementado no código / sync remoto pendente | Persistência SQLite/IndexedDB e contrato de sync atualizados; sem serviço remoto conectado. |
 | Conta | Resumo de armazenamento | Implementado no código | Exibe contagens locais, estimativa de conteúdo e fila/última sincronização quando autenticado; amostra limitada aos 10.000 registros mais recentes. |
 | Conta | Exibição do plano gratuito | Implementado (automatizado) | Mostra o plano atual e seus principais limites para usuários autenticados, sem login ou com autenticação indisponível. Todos permanecem no Free até existir validação segura de Premium. |
 | Dados | Exportação e exclusão controlada | Implementado no código | Exportação JSON da conta; limpeza de histórico e exclusão de QR Codes individuais/em lote com confirmação. Arquivos de entrada têm limites de tamanho validados antes da leitura dos bytes. |

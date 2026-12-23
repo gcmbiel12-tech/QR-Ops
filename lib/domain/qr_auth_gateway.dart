@@ -12,6 +12,21 @@ class QrAuthUser {
   final String? provider;
 }
 
+/// A failure reported by the authentication service, with a message that can be
+/// shown to the user.
+class QrAuthException implements Exception {
+  const QrAuthException(this.message, {this.code});
+
+  final String message;
+
+  /// `session_missing`, `same_password` and `weak_password` have their own
+  /// explanations.
+  final String? code;
+
+  @override
+  String toString() => 'QrAuthException: $message';
+}
+
 enum QrPasswordRecoveryEvent {
   /// The recovery link was accepted; a new password can be chosen now.
   ready,

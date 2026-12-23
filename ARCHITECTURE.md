@@ -139,16 +139,9 @@ implementado: leitura por c├ómera, c├│digos de barras, OCR, pesquisa, exp
 login, sincroniza├º├úo, contas/organiza├º├Áes, licen├ºas, QR Ops Admin, an├║ncios e
 pagamentos.
 
-## Arquitetura alvo permanente: Supabase + PostgreSQL
+## Serviço remoto
 
-- Cliente: Flutter.
-- Backend e autenticação: Supabase Auth.
-- Banco central: PostgreSQL gerenciado pelo Supabase.
-- Persistência local mantida: SQLite em Android/Windows e IndexedDB na Web.
-- O contrato de domínio `QrRecordRepository` permanece independente da UI e do provedor de armazenamento.
-- Segurança de dados central: Row Level Security (RLS) no PostgreSQL; nunca incluir chave `service_role` no aplicativo.
-- URL do projeto e chave pública devem ser fornecidas por configuração de build/ambiente, sem segredos no repositório.
-- Histórico global para usuários autenticados, com `author_id`; registros imutáveis e exclusão restrita ao autor até que exista uma política administrativa formal.
+Nenhum serviço remoto está conectado: login e sincronização ficam desativados e os dados permanecem no dispositivo. Para conectar um banco, implemente `QrAuthGateway`, `QrSyncPullTransport` e, se houver planos, `QrPlanEntitlementService`; depois informe a fábrica em `QrOpsBootstrap.connectBackend` (`lib/app/qr_ops_backend.dart`). Nunca distribua chaves privilegiadas no aplicativo.
 
 ### Persistência local e remota
 
@@ -156,15 +149,7 @@ SQLite e IndexedDB permanecem como armazenamento local/cache. A sincronização 
 
 ### Login por QR pessoal
 
-O número impresso no QR é identificador, não credencial. O fluxo não pode autenticar somente com um número previsível, como `251`; deve exigir confirmação adicional de identidade. Tokens de sessão ficam sob responsabilidade do Supabase Auth. Desafios de uso único, expiração e limitação de tentativas devem ser validados no servidor.
-
-### Esquema remoto inicial
-
-A migração `supabase/migrations/202610220001_create_shared_qr_records.sql` cria `public.qr_records` e políticas RLS. Usuários autenticados podem consultar o histórico global e inserir registros apenas em seu próprio nome. Não há política de UPDATE. A exclusão é restrita ao autor. Política administrativa só deve ser adicionada quando houver papéis e auditoria definidos.
-
-### Configuração e tarefas externas
-
-A dependência `supabase_flutter` foi adicionada como preparação. Ainda será necessário criar o projeto Supabase, aplicar a migração, configurar URL/chave pública por ambiente, implementar o repositório remoto, autenticação e sincronização e testar RLS com usuários diferentes. Chaves públicas não substituem RLS; a chave `service_role` nunca deve ser distribuída ao Flutter.
+O número impresso no QR é identificador, não credencial. O fluxo não pode autenticar somente com um número previsível, como `251`; deve exigir confirmação adicional de identidade. Tokens de sessão ficam sob responsabilidade do serviço de autenticação. Desafios de uso único, expiração e limitação de tentativas devem ser validados no servidor.
 
 ### Validação de segurança obrigatória
 

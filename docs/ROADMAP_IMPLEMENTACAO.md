@@ -28,7 +28,7 @@ realizada. A auditoria integrada fica para a última etapa.
 | [x] | Exportação e compartilhamento de QR Codes | PNG/PDF conforme suporte atual. |
 | [x] | Histórico e biblioteca de registros | Pesquisa, filtros, organização e ações já existentes. |
 | [x] | Persistência local | SQLite nas plataformas nativas e IndexedDB na Web. |
-| [x] | Autenticação e sincronização Supabase | Implementação existente; não alterar produção durante este roteiro. |
+| [ ] | Autenticação e sincronização | Contratos, fila e telas prontos; serviço remoto removido, aguardando o novo banco. |
 
 ## Etapa 1 — Refinamento do scanner
 
@@ -54,13 +54,12 @@ realizada. A auditoria integrada fica para a última etapa.
 - [x] Permitir filtrar e localizar favoritos e categorias.
 - [x] Preservar pesquisa, filtros, exclusão, exportação e sincronização atuais.
 - [x] Persistir favoritos e categorias no SQLite e IndexedDB e incluí-los no contrato de sincronização por usuário.
-- [x] Preparar migration Supabase para as novas colunas e atualizar a RPC transacional de sincronização.
 
 **Implementação:** a biblioteca agora permite marcar/desmarcar favoritos, filtrar somente favoritos, atribuir categoria ao editar os detalhes e filtrar por categoria. Favoritos e categorias são preservados ao atualizar registros e trafegam na fila local de sincronização.
 
-**Pendente de ativação remota:** a migration `supabase/migrations/202612120001_add_library_favorites_categories.sql` foi criada, mas não foi aplicada ao Supabase. A sincronização remota desses campos só estará ativa depois da aplicação autorizada dessa migration e do teste integrado. Nenhuma alteração remota foi executada.
+**Pendente:** sincronizar esses campos no novo banco.
 
-**Critério de conclusão do código:** criar, editar, remover e filtrar favoritos/categorias sem perder registros nem misturar dados entre contas. A validação remota fica pendente da migration.
+**Critério de conclusão do código:** criar, editar, remover e filtrar favoritos/categorias sem perder registros nem misturar dados entre contas. A validação remota fica pendente do novo banco.
 
 ## Etapa 3 — Melhorias na criação de QR Codes
 
@@ -133,7 +132,7 @@ realizada. A auditoria integrada fica para a última etapa.
 - Não há cota mensal de criação. A criação individual e a leitura permanecem ilimitadas no plano gratuito.
 - Não há limite comercial de histórico/biblioteca. A retenção de leituras segue a regra técnica de sete dias; QR Codes salvos não expiram.
 - A criação em massa tem limite por operação: 50 itens no gratuito e 500 no Premium. O parser rejeita lotes acima do limite antes de salvar.
-- As regras que envolvem geração e exportação são locais; não existe cota remota de criação a sincronizar com o Supabase nesta etapa. A identificação Premium foi implementada localmente na Etapa 6, mas depende das migrations remotas e da configuração administrativa antes de ser ativada em produção.
+- As regras que envolvem geração e exportação são locais; não existe cota remota de criação a sincronizar nesta etapa. A identificação Premium foi implementada localmente na Etapa 6, mas depende do novo banco e da configuração administrativa antes de ser ativada em produção.
 - A remoção de anúncios depende da implementação de publicidade da Etapa 7.
 
 **Critério de conclusão:** regras documentadas, testadas e aplicadas de forma consistente nos fluxos locais. A identificação segura do assinante Premium permanece na Etapa 6.
@@ -148,24 +147,18 @@ realizada. A auditoria integrada fica para a última etapa.
 - [x] Aplicar explicitamente as capacidades Free na criação principal e na recriação pela biblioteca; criação em massa herda as mesmas permissões.
 - [x] Restringir também a exportação PDF à resolução máxima permitida pelo plano (1024 px no Free).
 - [x] Validar o salvamento e a exibição do QR Code na biblioteca após a navegação entre áreas; ajustar o layout compacto para evitar overflow em telas menores.
-- [x] Definir a arquitetura de entitlement autoritativo no Supabase, com plano Free por padrão, leitura somente do próprio registro e escrita exclusiva pelo backend. Documento: `docs/ARQUITETURA_PLANOS_SUPABASE.md`.
-- [x] Criar migration local `20261213181618_create_user_entitlements.sql`, com RLS e leitura somente do próprio registro; sem aplicação remota.
-- [x] Implementar consulta de entitlement no Flutter com validação de status/período e fallback seguro para Free.
+- [ ] Implementar no novo banco a consulta de entitlement: plano Free por padrão, leitura somente do próprio registro e escrita exclusiva pelo servidor.
 - [x] Retornar imediatamente às capacidades Free durante a troca de conta, evitando reaproveitar temporariamente o entitlement da sessão anterior.
 - [x] Revalidar o entitlement a cada cinco minutos e ao retornar o aplicativo ao primeiro plano; falhas de validação retornam ao plano Free.
 - [x] Integrar as capacidades validadas à criação, recriação pela biblioteca, exportação PNG e resumo da conta.
-- [ ] Validar a consulta contra o banco remoto após aplicar as migrations pendentes, com autorização.
-- [x] Criar Edge Function local para concessão, renovação e revogação administrativa de entitlements, protegida por JWT e `app_metadata.role = admin`.
-- [x] Reforcar a validacao de entrada da Edge Function: datas ISO 8601 com fuso, UUID, referencia do provedor e limite de 16 KiB para o corpo JSON.
-- [x] Documentar o procedimento de configuração de administrador e os casos de teste exclusivamente no Supabase local (`docs/TESTE_ADMIN_LOCAL.md`).
-- [ ] Configurar administradores por canal confiável e revisar a função antes de deploy.
-- [ ] Executar testes de integracao de concessao, renovacao, revogacao e bloqueio de nao administradores somente no Supabase local; nunca executar contra producao.
+- [ ] Validar a consulta contra o banco remoto do novo serviço, com autorização.
+- [ ] Criar e testar, fora de produção, a concessão, renovação e revogação de planos restrita a administradores.
 - [ ] Integrar fluxo de pagamentos e notificações do provedor escolhido.
 - [ ] Definir fluxo de assinatura e restauração de compras conforme plataforma de distribuição.
 - [ ] Não integrar pagamentos reais antes de decisão e autorização específicas.
 - [x] Testes unitários das regras de entitlement: plano/status, início futuro, expiração anterior e exata, datas inválidas e concessão sem expiração (`test/data/qr_plan_entitlement_service_test.dart`).
 - [x] Testes de sessão: resposta atrasada de conta anterior ignorada, troca imediata para Free, logout, revalidação ao retomar o app e falha de consulta mantendo Free (`test/features/navigation/qr_ops_shell_entitlement_test.dart`).
-- [ ] Testar consulta, isolamento RLS e falha real de rede contra Supabase após aplicar as migrations com autorização.
+- [ ] Testar consulta, isolamento entre usuários e falha real de rede contra o novo banco.
 
 **Critério de conclusão:** permissões consistentes e sem possibilidade de liberar recursos Premium apenas por alteração local no cliente.
 
@@ -220,7 +213,7 @@ realizada. A auditoria integrada fica para a última etapa.
 2. Analisar os arquivos envolvidos antes de alterar código.
 3. Preservar funcionalidades existentes e alterações locais do projeto.
 4. Entregar mudanças em etapas pequenas, com testes direcionados.
-5. Não fazer commit, push, deploy, publicação, alteração remota do Supabase ou
+5. Não fazer commit, push, deploy, publicação, alteração remota do banco ou
    contratação de serviços sem autorização explícita.
 6. A auditoria completa permanece reservada à Etapa 9; testes direcionados durante
    cada implementação continuam obrigatórios.

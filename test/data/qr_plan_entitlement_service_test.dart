@@ -17,48 +17,36 @@ void main() {
   };
 
   test('accepts a currently active professional entitlement', () {
-    expect(
-      SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
-        entitlement(),
-        now: now,
-      ),
-      isTrue,
-    );
+    expect(isProfessionalEntitlement(entitlement(), now: now), isTrue);
   });
 
   test(
     'rejects missing, future, expired, revoked and unknown entitlements',
     () {
       expect(
-        SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
+        isProfessionalEntitlement(
           entitlement(startsAt: '2026-12-14T00:00:00Z'),
           now: now,
         ),
         isFalse,
       );
       expect(
-        SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
+        isProfessionalEntitlement(
           entitlement(expiresAt: '2026-12-13T11:59:59Z'),
           now: now,
         ),
         isFalse,
       );
       expect(
-        SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
-          entitlement(status: 'revoked'),
-          now: now,
-        ),
+        isProfessionalEntitlement(entitlement(status: 'revoked'), now: now),
         isFalse,
       );
       expect(
-        SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
-          entitlement(plan: 'free'),
-          now: now,
-        ),
+        isProfessionalEntitlement(entitlement(plan: 'free'), now: now),
         isFalse,
       );
       expect(
-        SupabaseQrPlanEntitlementService.isProfessionalEntitlement({
+        isProfessionalEntitlement({
           'plan_code': 'professional',
           'status': 'active',
         }, now: now),
@@ -69,7 +57,7 @@ void main() {
 
   test('rejects an entitlement at its exact expiration boundary', () {
     expect(
-      SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
+      isProfessionalEntitlement(
         entitlement(expiresAt: now.toIso8601String()),
         now: now,
       ),
@@ -79,27 +67,15 @@ void main() {
 
   test('rejects malformed entitlement dates', () {
     expect(
-      SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
-        entitlement(startsAt: 'not-a-date'),
-        now: now,
-      ),
+      isProfessionalEntitlement(entitlement(startsAt: 'not-a-date'), now: now),
       isFalse,
     );
     expect(
-      SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
-        entitlement(expiresAt: 'not-a-date'),
-        now: now,
-      ),
+      isProfessionalEntitlement(entitlement(expiresAt: 'not-a-date'), now: now),
       isFalse,
     );
   });
   test('accepts a non-expiring active entitlement', () {
-    expect(
-      SupabaseQrPlanEntitlementService.isProfessionalEntitlement(
-        entitlement(),
-        now: now,
-      ),
-      isTrue,
-    );
+    expect(isProfessionalEntitlement(entitlement(), now: now), isTrue);
   });
 }
