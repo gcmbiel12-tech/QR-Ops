@@ -166,6 +166,8 @@ void paintQrFrame(
         fill,
       );
       break;
+    default:
+      break;
   }
 }
 

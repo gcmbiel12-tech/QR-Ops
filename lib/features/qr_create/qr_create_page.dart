@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,6 +15,7 @@ import 'qr_code_preview.dart';
 import 'qr_png_exporter.dart';
 import 'qr_pdf_exporter.dart';
 import 'qr_creation_service.dart';
+import 'qr_style_editor.dart';
 import 'qr_visual_config.dart';
 
 typedef QrPngDownloadHandler = Future<void> Function(
@@ -21,6 +23,13 @@ typedef QrPngDownloadHandler = Future<void> Function(
   required String filename,
 });
 typedef QrPngExportHandler = Future<Uint8List> Function(qr.QrImage image);
+
+/// Asks for a style chosen elsewhere; each instance is applied once.
+class QrStyleRequest {
+  QrStyleRequest(this.model);
+
+  final QrVisualModel model;
+}
 
 class QrCreatePage extends StatefulWidget {
   const QrCreatePage({
@@ -33,7 +42,9 @@ class QrCreatePage extends StatefulWidget {
     this.initialContentType = 'text',
     this.initialName = '',
     this.initialDescription = '',
+    this.initialStyle = const QrVisualStyle(),
     this.capabilities = QrOpsPlans.free,
+    this.styleRequest,
   });
 
   final QrCreationService service;
@@ -44,28 +55,17 @@ class QrCreatePage extends StatefulWidget {
   final String initialContentType;
   final String initialName;
   final String initialDescription;
+
+  /// Used with [initialContent]; new QR Codes start with the last saved look.
+  final QrVisualStyle initialStyle;
   final QrOpsPlanCapabilities capabilities;
+  final QrStyleRequest? styleRequest;
 
   @override
   State<QrCreatePage> createState() => _QrCreatePageState();
 }
 
 class _QrCreatePageState extends State<QrCreatePage> {
-  static const _foregrounds = <String, Color>{
-    'Preto': Color(0xFF000000),
-    'Azul corporativo': Color(0xFF12345A),
-    'Azul': Color(0xFF0756A5),
-    'Roxo': Color(0xFF542078),
-    'Verde': Color(0xFF14532D),
-    'Grafite': Color(0xFF292524),
-  };
-
-  static const _backgrounds = <String, Color>{
-    'Branco': Color(0xFFFFFFFF),
-    'Rosa claro': Color(0xFFFFF5FA),
-    'Marfim': Color(0xFFFFFDF5),
-  };
-
   static const _visibleTypes = <QrContentType>[
     QrContentType.text,
     QrContentType.url,
@@ -88,11 +88,23 @@ class _QrCreatePageState extends State<QrCreatePage> {
     QrContentType.whatsapp: Icons.chat,
   };
 
+  static const _hints = <QrContentType, String>{
+    QrContentType.text: 'Recado, frase ou aviso',
+    QrContentType.url: 'Abre uma página',
+    QrContentType.image: 'Link de uma foto',
+    QrContentType.pdf: 'Link de um arquivo',
+    QrContentType.phone: 'Liga para você',
+    QrContentType.email: 'Escreve para você',
+    QrContentType.wifi: 'Conecta sem digitar',
+    QrContentType.whatsapp: 'Abre a conversa',
+  };
+
   late final TextEditingController _valueController;
   late final TextEditingController _secondaryController;
   late final TextEditingController _tertiaryController;
   late final TextEditingController _nameController;
   late final TextEditingController _descriptionController;
+  final TextEditingController _phraseController = TextEditingController();
 
   late final Map<QrContentType, List<String>> _fieldsByType = {
     for (final type in QrContentType.values) type: ['', '', ''],
@@ -101,13 +113,10 @@ class _QrCreatePageState extends State<QrCreatePage> {
   QrContentType _type = QrContentType.text;
   String _security = 'WPA';
   bool _hiddenNetwork = false;
-  String _foregroundName = 'Preto';
-  String _backgroundName = 'Branco';
-  Color _foregroundColor = const Color(0xFF000000);
-  Color _backgroundColor = const Color(0xFFFFFFFF);
-  String _selectedModelId = 'creator-clean';
-  QrFrameStyle _frame = QrFrameStyle.none;
-  String _callToAction = '';
+  QrVisualStyle _style = const QrVisualStyle();
+
+  /// Style asked for from another screen, shown while choosing the content.
+  QrVisualModel? _requestedModel;
   String _foregroundHexInput = '#000000';
   String _backgroundHexInput = '#FFFFFF';
   int _pngResolution = 1024;
@@ -157,9 +166,43 @@ class _QrCreatePageState extends State<QrCreatePage> {
       _valueController.text = initialContent;
       _nameController.text = widget.initialName;
       _descriptionController.text = widget.initialDescription;
+      final style = widget.initialStyle;
+      _setStyle(
+        widget.capabilities.visualFrames.contains(style.frame.name)
+            ? style
+            : style.copyWith(frame: QrFrameStyle.none),
+      );
+    } else if (widget.styleRequest case final request?) {
+      _requestedModel = request.model;
+      _setStyle(request.model.style);
+    } else {
+      _loadSavedVisualConfig();
     }
     _loadSavedLogo();
-    _loadSavedVisualConfig();
+  }
+
+  @override
+  void didUpdateWidget(covariant QrCreatePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final request = widget.styleRequest;
+    if (request != null && !identical(request, oldWidget.styleRequest)) {
+      _applyRequest(request);
+    }
+  }
+
+  void _applyRequest(QrStyleRequest request) {
+    _requestedModel = request.model;
+    _applyModel(request.model);
+  }
+
+  /// Keeps the fields that mirror the style in step with it.
+  void _setStyle(QrVisualStyle style) {
+    _style = style;
+    _foregroundHexInput = _hexColor(style.foreground);
+    _backgroundHexInput = _hexColor(style.background);
+    if (_phraseController.text != style.callToAction) {
+      _phraseController.text = style.callToAction;
+    }
   }
 
   Future<void> _loadSavedVisualConfig() async {
@@ -169,37 +212,22 @@ class _QrCreatePageState extends State<QrCreatePage> {
       if (!mounted || encoded == null) return;
       final config = jsonDecode(encoded);
       if (config is! Map<String, dynamic>) return;
-      final foreground = _parseHexColor(config['foreground'] as String? ?? '');
-      final background = _parseHexColor(config['background'] as String? ?? '');
-      final frameName = config['frame'] as String?;
-      final frame = QrFrameStyle.values
-          .where((item) => item.name == frameName)
-          .firstOrNull;
+      final style = QrVisualStyle.decode(config['style'] as String? ?? '');
       final resolution = config['resolution'];
       final logoFraction = config['logoFraction'];
-      if (foreground == null ||
-          background == null ||
-          contrastRatio(foreground, background) < 4.5) {
-        return;
-      }
+      final colorsAllowed =
+          widget.capabilities.customVisualColors ||
+          QrVisualLibrary.palettes.any(
+            (palette) =>
+                widget.capabilities.visualPaletteIds.contains(palette.id) &&
+                palette.foreground == style.foreground &&
+                palette.background == style.background,
+          );
       setState(() {
-        if (widget.capabilities.customVisualColors) {
-          _foregroundColor = foreground;
-          _backgroundColor = background;
-          _foregroundHexInput = _hexColor(foreground);
-          _backgroundHexInput = _hexColor(background);
-          _foregroundName = 'Personalizada';
-          _backgroundName = 'Personalizada';
-        }
-        if (frame != null &&
-            widget.capabilities.visualFrames.contains(frame.name)) {
-          _frame = frame;
-        }
-        _callToAction = config['callToAction'] as String? ?? '';
-        final savedModelId = config['modelId'] as String?;
-        if (savedModelId != null &&
-            widget.capabilities.visualModelIds.contains(savedModelId)) {
-          _selectedModelId = savedModelId;
+        if (colorsAllowed &&
+            _requestedModel == null &&
+            widget.capabilities.visualFrames.contains(style.frame.name)) {
+          _setStyle(style);
         }
         if (resolution is int &&
             widget.capabilities.pngResolutions.contains(resolution)) {
@@ -222,11 +250,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
       await preferences.setString(
         _savedVisualConfigKey,
         jsonEncode({
-          'foreground': _hexColor(_foregroundColor),
-          'background': _hexColor(_backgroundColor),
-          'frame': _frame.name,
-          'callToAction': _callToAction,
-          'modelId': _selectedModelId,
+          'style': _style.encode(),
           'resolution': _pngResolution,
           'logoFraction': _logoFraction,
         }),
@@ -322,9 +346,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
     } on Object {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Não foi possível restaurar a logo padrão.'),
-          ),
+          const SnackBar(content: Text('Não foi possível remover a logo.')),
         );
       }
     }
@@ -337,6 +359,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
     _tertiaryController.dispose();
     _nameController.dispose();
     _descriptionController.dispose();
+    _phraseController.dispose();
     super.dispose();
   }
 
@@ -401,6 +424,14 @@ class _QrCreatePageState extends State<QrCreatePage> {
     try {
       final encoded = widget.service.compose(_draft);
       final image = widget.service.encode(encoded.value);
+      if (const {
+        QrContentType.url,
+        QrContentType.image,
+        QrContentType.pdf,
+      }.contains(encoded.type)) {
+        // Shows the address exactly as it was encoded.
+        _valueController.text = encoded.value;
+      }
 
       setState(() {
         _preview = image;
@@ -419,25 +450,17 @@ class _QrCreatePageState extends State<QrCreatePage> {
 
   void _applyModel(QrVisualModel model) {
     if (!widget.capabilities.visualModelIds.contains(model.id)) return;
-    final palette = QrVisualLibrary.palette(model.paletteId);
-    final foregroundName = _foregrounds.entries
-        .where((entry) => entry.value == palette.foreground)
-        .firstOrNull
-        ?.key;
-    final backgroundName = _backgrounds.entries
-        .where((entry) => entry.value == palette.background)
-        .firstOrNull
-        ?.key;
+    final current = _style.callToAction;
+    final isSuggestion = QrVisualLibrary.models.any(
+      (other) => other.callToAction == current,
+    );
     setState(() {
-      _selectedModelId = model.id;
-      if (foregroundName != null) _foregroundName = foregroundName;
-      if (backgroundName != null) _backgroundName = backgroundName;
-      _foregroundColor = palette.foreground;
-      _backgroundColor = palette.background;
-      _foregroundHexInput = _hexColor(palette.foreground);
-      _backgroundHexInput = _hexColor(palette.background);
-      _frame = model.frame;
-      _callToAction = '';
+      // A phrase the user wrote survives trying other styles.
+      _setStyle(
+        isSuggestion
+            ? model.style
+            : model.style.copyWith(callToAction: current),
+      );
     });
   }
 
@@ -471,23 +494,16 @@ class _QrCreatePageState extends State<QrCreatePage> {
       );
       return;
     }
-    final foregroundEntry = _foregrounds.entries
-        .where((entry) => entry.value == foreground)
-        .firstOrNull;
-    final backgroundEntry = _backgrounds.entries
-        .where((entry) => entry.value == background)
-        .firstOrNull;
     setState(() {
-      _foregroundColor = foreground;
-      _backgroundColor = background;
-      _foregroundName = foregroundEntry?.key ?? 'Personalizada';
-      _backgroundName = backgroundEntry?.key ?? 'Personalizada';
+      _setStyle(
+        _style.copyWith(foreground: foreground, background: background),
+      );
     });
   }
 
   Future<void> _pickColor({required bool foreground}) async {
     if (!widget.capabilities.customVisualColors) return;
-    final initial = foreground ? _foregroundColor : _backgroundColor;
+    final initial = foreground ? _style.foreground : _style.background;
     final hsv = HSVColor.fromColor(initial);
     var hue = hsv.hue;
     var saturation = hsv.saturation;
@@ -583,8 +599,8 @@ class _QrCreatePageState extends State<QrCreatePage> {
       ),
     );
     if (picked == null || !mounted) return;
-    if (foreground && contrastRatio(picked, _backgroundColor) < 4.5 ||
-        !foreground && contrastRatio(_foregroundColor, picked) < 4.5) {
+    if (foreground && contrastRatio(picked, _style.background) < 4.5 ||
+        !foreground && contrastRatio(_style.foreground, picked) < 4.5) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -595,15 +611,11 @@ class _QrCreatePageState extends State<QrCreatePage> {
       return;
     }
     setState(() {
-      if (foreground) {
-        _foregroundColor = picked;
-        _foregroundName = 'Personalizada';
-        _foregroundHexInput = _hexColor(picked);
-      } else {
-        _backgroundColor = picked;
-        _backgroundName = 'Personalizada';
-        _backgroundHexInput = _hexColor(picked);
-      }
+      _setStyle(
+        foreground
+            ? _style.copyWith(foreground: picked)
+            : _style.copyWith(background: picked),
+      );
     });
   }
 
@@ -618,6 +630,13 @@ class _QrCreatePageState extends State<QrCreatePage> {
     if (radius > 108) return;
     final hue = (math.atan2(dy, dx) * 180 / math.pi + 360) % 360;
     update(hue, (radius / 108).clamp(0.12, 1.0));
+  }
+
+  /// Browsers already show their own download notice.
+  void _confirmSaved() {
+    if (kIsWeb || !mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Arquivo salvo.')));
   }
 
   Future<void> _downloadPng() async {
@@ -635,17 +654,15 @@ class _QrCreatePageState extends State<QrCreatePage> {
           : await const QrPngExporter().export(
               preview,
               dimension: _pngResolution,
-              foreground: _foregroundColor,
-              background: _backgroundColor,
+              style: _style,
               logoBytes: widget.capabilities.customLogo
                   ? _customLogoBytes
                   : null,
               logoFraction: _customLogoBytes == null ? 0.14 : _logoFraction,
-              frame: _frame,
-              callToAction: _callToAction,
             );
       final download = widget.downloadHandler ?? downloadQrCodePng;
       await download(bytes, filename: 'qr-code.png');
+      _confirmSaved();
     } on Object {
       if (mounted) {
         setState(() {
@@ -670,17 +687,15 @@ class _QrCreatePageState extends State<QrCreatePage> {
           : await const QrPngExporter().export(
               preview,
               dimension: widget.capabilities.pngResolutions.last,
-              foreground: _foregroundColor,
-              background: _backgroundColor,
+              style: _style,
               logoBytes: widget.capabilities.customLogo
                   ? _customLogoBytes
                   : null,
               logoFraction: _customLogoBytes == null ? 0.14 : _logoFraction,
-              frame: _frame,
-              callToAction: _callToAction,
             );
       final pdfBytes = await const QrPdfExporter().export(pngBytes);
       await downloadQrCodePdf(pdfBytes, filename: 'qr-code-a4.pdf');
+      _confirmSaved();
     } on Object {
       if (mounted) {
         setState(() {
@@ -712,13 +727,10 @@ class _QrCreatePageState extends State<QrCreatePage> {
                 child: QrCodePreview(
                   image: preview,
                   size: 420,
-                  foreground: _foregroundColor,
-                  background: _backgroundColor,
+                  style: _style,
                   logoBytes: widget.capabilities.customLogo
                       ? _customLogoBytes
                       : null,
-                  frame: _frame,
-                  callToAction: _callToAction,
                   logoFraction: _customLogoBytes == null ? 0.14 : _logoFraction,
                 ),
               ),
@@ -746,6 +758,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
         contentType: encoded.type.storageValue,
         name: _nameController.text,
         description: _descriptionController.text,
+        visualStyle: _style.encode(),
       );
       await _persistVisualConfig();
 
@@ -794,7 +807,6 @@ class _QrCreatePageState extends State<QrCreatePage> {
         maxLines: multiline ? 4 : 1,
         onChanged: (_) => _invalidatePreview(),
         decoration: InputDecoration(
-          border: const OutlineInputBorder(),
           labelText: label,
           hintText: hint,
           alignLabelWithHint: multiline,
@@ -906,10 +918,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
         child: DropdownButtonFormField<String>(
           key: const ValueKey('qr-wifi-security'),
           initialValue: _security,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            labelText: 'Segurança da rede',
-          ),
+          decoration: const InputDecoration(labelText: 'Segurança da rede'),
           items: const [
             DropdownMenuItem(value: 'WPA', child: Text('WPA / WPA2 / WPA3')),
             DropdownMenuItem(value: 'WEP', child: Text('WEP')),
@@ -953,6 +962,76 @@ class _QrCreatePageState extends State<QrCreatePage> {
     ],
   };
 
+  Widget _chosenStyleCard(QrVisualModel model, TextTheme textTheme) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          QrStyleThumbnail(style: model.style, size: 64),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Estilo: ${model.name}', style: textTheme.titleMedium),
+                const Text('Agora escolha o conteúdo.'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _typeCard(QrContentType type, TextTheme textTheme) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('qr-type-${type.name}'),
+        onTap: () {
+          _changeType(type);
+          setState(() => _typeSelected = true);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(
+                  _icons[type],
+                  color: colors.onPrimaryContainer,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                type.label,
+                style: textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _hints[type]!,
+                style: textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTypeSelection(TextTheme textTheme) {
     final colors = Theme.of(context).colorScheme;
 
@@ -966,94 +1045,47 @@ class _QrCreatePageState extends State<QrCreatePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('Criar QR Code', style: textTheme.headlineMedium),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('qr-batch-open'),
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => QrBatchCreatePage(
-                          service: widget.service,
-                          onRecordsCreated: widget.onRecordCreated,
-                          capabilities: widget.capabilities,
-                        ),
-                      ),
-                    ),
-                    icon: const Icon(Icons.library_add_check_outlined),
-                    label: const Text('Criação em massa'),
+                const SizedBox(height: 4),
+                Text(
+                  'O que você quer compartilhar?',
+                  style: textTheme.bodyLarge?.copyWith(
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
+                if (_requestedModel case final model?) ...[
+                  const SizedBox(height: 16),
+                  _chosenStyleCard(model, textTheme),
+                ],
                 const SizedBox(height: 20),
-                Text('Modelos de QR Code', style: textTheme.titleLarge),
-                const SizedBox(height: 12),
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final columns = constraints.maxWidth >= 560 ? 2 : 1;
-                    const spacing = 12.0;
-                    final cardWidth =
-                        (constraints.maxWidth - spacing * (columns - 1)) /
-                        columns;
-
-                    return Wrap(
-                      spacing: spacing,
-                      runSpacing: spacing,
+                    final columns = constraints.maxWidth >= 560 ? 4 : 2;
+                    return Column(
                       children: [
-                        for (final type in _visibleTypes)
-                          SizedBox(
-                            width: cardWidth,
-                            child: Card(
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                key: ValueKey('qr-type-${type.name}'),
-                                onTap: () {
-                                  _changeType(type);
-                                  setState(() => _typeSelected = true);
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Container(
-                                        width: 44,
-                                        height: 44,
-                                        decoration: BoxDecoration(
-                                          color: colors.secondaryContainer,
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
+                        for (
+                          var start = 0;
+                          start < _visibleTypes.length;
+                          start += columns
+                        )
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var i = start; i < start + columns; i++)
+                                    Expanded(
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          left: i == start ? 0 : 12,
                                         ),
-                                        alignment: Alignment.center,
-                                        child: Icon(
-                                          _icons[type],
-                                          color: colors.onSecondaryContainer,
-                                          size: 24,
+                                        child: _typeCard(
+                                          _visibleTypes[i],
+                                          textTheme,
                                         ),
                                       ),
-                                      const SizedBox(height: 16),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              type.label,
-                                              style: textTheme.titleMedium
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                            ),
-                                          ),
-                                          Icon(
-                                            Icons.arrow_forward_rounded,
-                                            size: 18,
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                                    ),
+                                ],
                               ),
                             ),
                           ),
@@ -1061,11 +1093,104 @@ class _QrCreatePageState extends State<QrCreatePage> {
                     );
                   },
                 ),
+                const SizedBox(height: 4),
+                OutlinedButton.icon(
+                  key: const ValueKey('qr-batch-open'),
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => QrBatchCreatePage(
+                        service: widget.service,
+                        onRecordsCreated: widget.onRecordCreated,
+                        capabilities: widget.capabilities,
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.library_add_check_outlined),
+                  label: const Text('Criar vários de uma vez'),
+                ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _customColors() {
+    final enabled = widget.capabilities.customVisualColors;
+    Widget colorButton(String label, Color color, {required bool foreground}) =>
+        OutlinedButton.icon(
+          key: ValueKey(
+            foreground ? 'qr-pick-foreground' : 'qr-pick-background',
+          ),
+          onPressed: enabled ? () => _pickColor(foreground: foreground) : null,
+          icon: Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(color: Theme.of(context).dividerColor),
+            ),
+          ),
+          label: Text('$label ${_hexColor(color)}'),
+        );
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: const Text('Usar as minhas cores'),
+      subtitle: enabled ? null : const Text('Disponível no Premium'),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              colorButton('Código', _style.foreground, foreground: true),
+              colorButton('Fundo', _style.background, foreground: false),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextFormField(
+                key: ValueKey('qr-foreground-hex-$_foregroundHexInput'),
+                initialValue: _foregroundHexInput,
+                enabled: enabled,
+                decoration: const InputDecoration(
+                  labelText: 'Cor do código',
+                  hintText: '#123456',
+                ),
+                onChanged: (value) => _foregroundHexInput = value,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextFormField(
+                key: ValueKey('qr-background-hex-$_backgroundHexInput'),
+                initialValue: _backgroundHexInput,
+                enabled: enabled,
+                decoration: const InputDecoration(
+                  labelText: 'Fundo',
+                  hintText: '#FFFFFF',
+                ),
+                onChanged: (value) => _backgroundHexInput = value,
+              ),
+            ),
+          ],
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('qr-apply-custom-colors'),
+            onPressed: enabled ? _applyCustomColors : null,
+            icon: const Icon(Icons.color_lens_outlined),
+            label: const Text('Aplicar cores digitadas'),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1123,11 +1248,11 @@ class _QrCreatePageState extends State<QrCreatePage> {
                 _field(
                   controller: _nameController,
                   label: 'Nome (opcional)',
-                  hint: 'Ex.: Cardapio da loja',
+                  hint: 'Ex.: Cardápio da loja',
                 ),
                 _field(
                   controller: _descriptionController,
-                  label: 'Descricao (opcional)',
+                  label: 'Descrição (opcional)',
                   multiline: true,
                 ),
                 if (_validationMessage case final message?) ...[
@@ -1149,27 +1274,62 @@ class _QrCreatePageState extends State<QrCreatePage> {
                 ),
                 if (_preview case final preview?) ...[
                   const SizedBox(height: 24),
-                  Center(
-                    child: QrCodePreview(
-                      image: preview,
-                      foreground: _foregroundColor,
-                      background: _backgroundColor,
-                      logoBytes: _customLogoBytes,
-                      frame: _frame,
-                      callToAction: _callToAction,
-                      logoFraction: _customLogoBytes == null
-                          ? 0.14
-                          : _logoFraction,
+                  LayoutBuilder(
+                    builder: (context, constraints) => Center(
+                      child: Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('qr-expand-preview-button'),
+                          onTap: () => _showExpandedPreview(preview),
+                          child: QrCodePreview(
+                            image: preview,
+                            size: math.min(constraints.maxWidth, 340),
+                            style: _style,
+                            logoBytes: widget.capabilities.customLogo
+                                ? _customLogoBytes
+                                : null,
+                            logoFraction: _logoFraction,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const ValueKey('qr-expand-preview-button'),
-                    onPressed: () => _showExpandedPreview(preview),
-                    icon: const Icon(Icons.zoom_out_map_rounded),
-                    label: const Text('Ampliar prévia'),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Toque para ampliar',
+                    textAlign: TextAlign.center,
+                    style: textTheme.bodySmall,
                   ),
                   const SizedBox(height: 16),
+                  Text(
+                    'Escolha um estilo',
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  QrModelPicker(
+                    image: preview,
+                    style: _style,
+                    capabilities: widget.capabilities,
+                    onSelected: _applyModel,
+                  ),
+                  if (_style.frame.hasCallToAction) ...[
+                    const SizedBox(height: 16),
+                    TextField(
+                      key: const ValueKey('qr-frame-phrase'),
+                      controller: _phraseController,
+                      maxLength: 40,
+                      decoration: const InputDecoration(
+                        labelText: 'Frase da moldura',
+                        hintText: 'Ex.: Bem-vindos à nossa casa',
+                      ),
+                      onChanged: (value) => setState(
+                        () => _style = _style.copyWith(callToAction: value),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
                   OutlinedButton.icon(
                     key: const ValueKey('qr-customize-appearance-button'),
                     onPressed: () => setState(
@@ -1183,472 +1343,28 @@ class _QrCreatePageState extends State<QrCreatePage> {
                     ),
                   ),
                   if (_customizationOpen) ...[
-                    Text('Modelos visuais', style: textTheme.titleMedium),
-                    const SizedBox(height: 12),
-                    for (final category in QrVisualCategory.values) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8, bottom: 6),
-                        child: Text(
-                          category.label,
-                          style: textTheme.titleSmall,
-                        ),
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final model in QrVisualLibrary.models.where(
-                            (item) =>
-                                item.category == category &&
-                                widget.capabilities.visualModelIds.contains(
-                                  item.id,
-                                ),
-                          ))
-                            SizedBox(
-                              width: 250,
-                              child: Card(
-                                margin: EdgeInsets.zero,
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  key: ValueKey('qr-model-${model.id}'),
-                                  onTap: () => _applyModel(model),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          width: 34,
-                                          height: 34,
-                                          decoration: BoxDecoration(
-                                            color: QrVisualLibrary.palette(
-                                              model.paletteId,
-                                            ).background,
-                                            border: Border.all(
-                                              color: QrVisualLibrary.palette(
-                                                model.paletteId,
-                                              ).foreground,
-                                              width: 2,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                          child: Icon(
-                                            Icons.qr_code_2,
-                                            color: QrVisualLibrary.palette(
-                                              model.paletteId,
-                                            ).foreground,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                model.name,
-                                                style: textTheme.labelLarge,
-                                              ),
-                                              Text(
-                                                model.description,
-                                                style: textTheme.bodySmall,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        if (_selectedModelId == model.id)
-                                          const Icon(
-                                            Icons.check_circle,
-                                            color: Colors.green,
-                                            size: 20,
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      key: const ValueKey('qr-style-reset'),
-                      onPressed: () =>
-                          _applyModel(QrVisualLibrary.model('creator-clean')),
-                      icon: const Icon(Icons.restart_alt),
-                      label: const Text('Voltar ao estilo padrão'),
-                    ),
-                    const SizedBox(height: 20),
-                    Text('Personalizar', style: textTheme.titleMedium),
-                    const SizedBox(height: 12),
-                    Card(
-                      key: const ValueKey('qr-color-personalization-banner'),
-                      margin: EdgeInsets.zero,
-                      clipBehavior: Clip.antiAlias,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Theme.of(context).colorScheme.primaryContainer,
-                              Theme.of(context).colorScheme.secondaryContainer,
-                            ],
-                          ),
-                        ),
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface
-                                    .withValues(alpha: .82),
-                                borderRadius: BorderRadius.circular(15),
-                              ),
-                              child: Icon(
-                                Icons.palette_rounded,
-                                size: 28,
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          'Crie uma paleta só sua',
-                                          style: textTheme.titleMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                                color: Theme.of(context)
-                                                    .colorScheme
-                                                    .onPrimaryContainer,
-                                              ),
-                                        ),
-                                      ),
-                                      Icon(
-                                        Icons.auto_awesome_rounded,
-                                        size: 19,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onPrimaryContainer,
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    'Escolha cada tonalidade na roda de cores ou '
-                                    'digite seus códigos HEX para combinar com '
-                                    'sua marca, perfil ou evento.',
-                                    style: textTheme.bodyMedium?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onPrimaryContainer,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: [
-                                      _ColorFeatureTag(
-                                        icon: Icons.color_lens_outlined,
-                                        label: 'Roda cromática',
-                                      ),
-                                      _ColorFeatureTag(
-                                        icon: Icons.tag_rounded,
-                                        label: 'Código HEX',
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        const Icon(Icons.auto_awesome, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Paletas prontas',
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '1 toque',
-                          style: textTheme.labelMedium?.copyWith(
-                            color: Theme.of(context).colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+                    QrStyleDetails(
+                      style: _style,
+                      capabilities: widget.capabilities,
+                      onChanged: (style) => setState(() => _setStyle(style)),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        for (final palette in QrVisualLibrary.palettes.where(
-                          (item) => widget.capabilities.visualPaletteIds
-                              .contains(item.id),
-                        ))
-                          Tooltip(
-                            message: palette.name,
-                            child: InkWell(
-                              key: ValueKey('qr-palette-${palette.id}'),
-                              customBorder: const CircleBorder(),
-                              onTap: () {
-                                setState(() {
-                                  _foregroundColor = palette.foreground;
-                                  _backgroundColor = palette.background;
-                                  _foregroundName = palette.name;
-                                  _backgroundName = palette.name;
-                                  _foregroundHexInput = _hexColor(
-                                    palette.foreground,
-                                  );
-                                  _backgroundHexInput = _hexColor(
-                                    palette.background,
-                                  );
-                                });
-                              },
-                              child: Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [
-                                      palette.foreground,
-                                      palette.foreground,
-                                      palette.background,
-                                      palette.background,
-                                    ],
-                                    stops: const [0, .48, .52, 1],
-                                  ),
-                                  border: Border.all(
-                                    color:
-                                        _foregroundColor ==
-                                                palette.foreground &&
-                                            _backgroundColor ==
-                                                palette.background
-                                        ? Theme.of(context).colorScheme.primary
-                                        : Theme.of(context).dividerColor,
-                                    width:
-                                        _foregroundColor ==
-                                                palette.foreground &&
-                                            _backgroundColor ==
-                                                palette.background
-                                        ? 3
-                                        : 1,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        const Icon(Icons.tune_rounded, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            widget.capabilities.customVisualColors
-                                ? 'Personalize manualmente'
-                                : 'Cores personalizadas — Premium',
-                            style: textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          'Seu estilo',
-                          style: textTheme.labelMedium?.copyWith(
-                            color: Theme.of(context).colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Toque em uma cor para abrir a roda cromática. Você também '
-                      'pode informar o código exato da sua identidade visual.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    _customColors(),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        key: const ValueKey('qr-style-reset'),
+                        onPressed: () =>
+                            setState(() => _setStyle(const QrVisualStyle())),
+                        icon: const Icon(Icons.restart_alt),
+                        label: const Text('Voltar ao estilo padrão'),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          key: const ValueKey('qr-pick-foreground'),
-                          onPressed: widget.capabilities.customVisualColors
-                              ? () => _pickColor(foreground: true)
-                              : null,
-                          icon: Container(
-                            width: 18,
-                            height: 18,
-                            decoration: BoxDecoration(
-                              color: _foregroundColor,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Theme.of(context).dividerColor,
-                              ),
-                            ),
-                          ),
-                          label: Text(
-                            'Cor do QR ($_foregroundName) ${_hexColor(_foregroundColor)}',
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('qr-pick-background'),
-                          onPressed: widget.capabilities.customVisualColors
-                              ? () => _pickColor(foreground: false)
-                              : null,
-                          icon: Container(
-                            width: 18,
-                            height: 18,
-                            decoration: BoxDecoration(
-                              color: _backgroundColor,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Theme.of(context).dividerColor,
-                              ),
-                            ),
-                          ),
-                          label: Text(
-                            'Fundo ($_backgroundName) ${_hexColor(_backgroundColor)}',
-                          ),
-                        ),
-                      ],
-                    ),
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      title: const Text('Inserir cores por código HEX'),
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                key: ValueKey(
-                                  'qr-foreground-hex-$_foregroundHexInput',
-                                ),
-                                initialValue: _foregroundHexInput,
-                                enabled: widget.capabilities.customVisualColors,
-                                decoration: const InputDecoration(
-                                  labelText: 'Cor do QR',
-                                  border: OutlineInputBorder(),
-                                  hintText: '#123456',
-                                ),
-                                onChanged: (value) =>
-                                    _foregroundHexInput = value,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                key: ValueKey(
-                                  'qr-background-hex-$_backgroundHexInput',
-                                ),
-                                initialValue: _backgroundHexInput,
-                                enabled: widget.capabilities.customVisualColors,
-                                decoration: const InputDecoration(
-                                  labelText: 'Fundo',
-                                  border: OutlineInputBorder(),
-                                  hintText: '#FFFFFF',
-                                ),
-                                onChanged: (value) =>
-                                    _backgroundHexInput = value,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            key: const ValueKey('qr-apply-custom-colors'),
-                            onPressed: widget.capabilities.customVisualColors
-                                ? _applyCustomColors
-                                : null,
-                            icon: const Icon(Icons.color_lens_outlined),
-                            label: const Text('Aplicar cores HEX'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<QrFrameStyle>(
-                      isExpanded: true,
-                      key: ValueKey('qr-frame-style-${_frame.name}'),
-                      initialValue: _frame,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        labelText: 'Moldura e chamada para ação',
-                      ),
-                      items: [
-                        for (final frame in QrFrameStyle.values.where(
-                          (item) => widget.capabilities.visualFrames.contains(
-                            item.name,
-                          ),
-                        ))
-                          DropdownMenuItem(
-                            value: frame,
-                            child: Text(frame.label),
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value == null) return;
-                        setState(() {
-                          _frame = value;
-                          _callToAction = '';
-                        });
-                      },
-                    ),
-                    if (_frame.hasCallToAction) ...[
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        key: ValueKey(
-                          'qr-frame-call-to-action-${_frame.name}-$_selectedModelId',
-                        ),
-                        initialValue: _callToAction,
-                        maxLength: 40,
-                        decoration: const InputDecoration(
-                          border: OutlineInputBorder(),
-                          labelText: 'Texto da chamada para ação',
-                          helperText: 'O texto aparece abaixo do QR Code.',
-                        ),
-                        onChanged: (value) =>
-                            setState(() => _callToAction = value),
-                      ),
-                    ],
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
                       key: const ValueKey('qr-png-resolution'),
                       initialValue: _pngResolution,
                       decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
                         labelText: 'Resolução do PNG',
                         helperText: 'Define as dimensões do arquivo exportado.',
                       ),
@@ -1673,16 +1389,13 @@ class _QrCreatePageState extends State<QrCreatePage> {
                       title: const Text('Logo central'),
                       subtitle: Text(
                         _customLogoBytes == null
-                            ? 'Logo padrão QR Ops'
+                            ? 'Sem logo'
                             : 'Logo personalizada',
                       ),
                       leading: SizedBox.square(
                         dimension: 40,
                         child: _customLogoBytes == null
-                            ? Image.asset(
-                                'web/icons/Icon-512.png',
-                                fit: BoxFit.contain,
-                              )
+                            ? const Icon(Icons.image_not_supported_outlined)
                             : Image.memory(
                                 _customLogoBytes!,
                                 fit: BoxFit.contain,
@@ -1719,8 +1432,8 @@ class _QrCreatePageState extends State<QrCreatePage> {
                             onPressed: _customLogoBytes == null
                                 ? null
                                 : _restoreDefaultLogo,
-                            icon: const Icon(Icons.restore),
-                            label: const Text('Restaurar logo padrão'),
+                            icon: const Icon(Icons.delete_outline),
+                            label: const Text('Remover logo'),
                           ),
                         ),
                         if (_customLogoBytes != null)
@@ -1751,8 +1464,8 @@ class _QrCreatePageState extends State<QrCreatePage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
                   ],
+                  const SizedBox(height: 12),
                   FilledButton.icon(
                     key: const ValueKey('qr-save-button'),
                     onPressed: _saving ? null : _save,
@@ -1813,38 +1526,6 @@ class _QrCreatePageState extends State<QrCreatePage> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _ColorFeatureTag extends StatelessWidget {
-  const _ColorFeatureTag({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: colors.surface.withValues(alpha: .72),
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: colors.primary),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-        ],
       ),
     );
   }

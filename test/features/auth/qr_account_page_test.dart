@@ -336,8 +336,10 @@ class _FakeStorageRepository extends Fake implements QrRecordRepository {
   final List<QrRecord> records;
 
   @override
-  Future<List<QrRecord>> listLatest({int limit = 100}) async =>
-      records.take(limit).toList(growable: false);
+  Future<List<QrRecord>> listLatest({
+    int limit = 100,
+    QrRecordOperation? operation,
+  }) async => records.take(limit).toList(growable: false);
 }
 
 class _FakeSyncService extends Fake implements QrSyncService {
@@ -405,8 +407,7 @@ class _FakeAuthGateway implements QrAuthGateway {
   }
 
   @override
-  Stream<QrPasswordRecoveryEvent> get passwordRecoveryEvents =>
-      recovery.stream;
+  Stream<QrPasswordRecoveryEvent> get passwordRecoveryEvents => recovery.stream;
 
   @override
   Future<void> updatePassword(String newPassword) async {

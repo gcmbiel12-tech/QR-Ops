@@ -304,8 +304,7 @@ class QrSyncService {
             record.revision == 0 &&
             !queuedIds.contains(record.id))
           record.id: record,
-      for (final record in unowned)
-        record.id: record,
+      for (final record in unowned) record.id: record,
     }.values.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return List.unmodifiable(candidates.take(1000));
   }

@@ -6,7 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart' as sqlite_ffi;
 class AppDatabase {
   AppDatabase({required this.factory, required this.path});
 
-  static const schemaVersion = 7;
+  static const schemaVersion = 8;
 
   // ASCII "QROP", used by SQLite to identify a database owned by QR Ops.
   static const applicationId = 0x51524F50;
@@ -158,6 +158,10 @@ class AppDatabase {
           );
           await database.execute(
             'CREATE INDEX qr_records_favorite_category_idx ON qr_records (owner_id, is_favorite, category)',
+          );
+        case 8:
+          await database.execute(
+            "ALTER TABLE qr_records ADD COLUMN visual_style TEXT NOT NULL DEFAULT ''",
           );
         default:
           throw StateError('Missing SQLite migration for version $version.');

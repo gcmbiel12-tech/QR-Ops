@@ -17,6 +17,7 @@ class QrRecord {
     this.description = '',
     this.isFavorite = false,
     this.category = '',
+    this.visualStyle = '',
     required this.createdAt,
     this.revision = 0,
   }) : assert(revision >= 0);
@@ -27,6 +28,7 @@ class QrRecord {
     String name = '',
     String description = '',
     String category = '',
+    String visualStyle = '',
     DateTime? createdAt,
   }) {
     return QrRecord(
@@ -38,6 +40,7 @@ class QrRecord {
       name: name,
       description: description,
       category: category,
+      visualStyle: visualStyle,
       createdAt: (createdAt ?? DateTime.now()).toUtc(),
     );
   }
@@ -88,6 +91,9 @@ class QrRecord {
   final String description;
   final bool isFavorite;
   final String category;
+
+  /// Encoded appearance of a created QR Code; empty means the default look.
+  final String visualStyle;
   final DateTime createdAt;
   final int revision;
 
@@ -104,6 +110,7 @@ class QrRecord {
     description: description,
     isFavorite: isFavorite,
     category: category,
+    visualStyle: visualStyle,
     createdAt: createdAt,
   );
 
@@ -117,6 +124,7 @@ class QrRecord {
     description: description,
     isFavorite: isFavorite,
     category: category,
+    visualStyle: visualStyle,
     createdAt: createdAt,
     revision: value,
   );

@@ -276,22 +276,17 @@
     }
   };
 
-  const pdfJsUrl = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  // Versions before 4.2.67 can run code hidden in a PDF (CVE-2024-4367).
+  const pdfJsBase = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/';
   let pdfJsPromise;
   function loadPdfJs() {
-    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
     if (!pdfJsPromise) {
-      pdfJsPromise = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = pdfJsUrl;
-        script.async = true;
-        script.onload = () => {
-          if (!window.pdfjsLib) return reject(new Error('Biblioteca de PDF indisponível.'));
-          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-          resolve(window.pdfjsLib);
-        };
-        script.onerror = () => reject(new Error('Não foi possível carregar a biblioteca de PDF.'));
-        document.head.appendChild(script);
+      pdfJsPromise = import(pdfJsBase + 'pdf.min.mjs').then(pdfjs => {
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfJsBase + 'pdf.worker.min.mjs';
+        return pdfjs;
+      }).catch(() => {
+        pdfJsPromise = null;
+        throw new Error('Não foi possível carregar a biblioteca de PDF.');
       });
     }
     return pdfJsPromise;
@@ -302,7 +297,7 @@
     const binary = atob(base64Pdf);
     const data = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) data[i] = binary.charCodeAt(i);
-    const pdf = await pdfjs.getDocument({ data }).promise;
+    const pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
     if (pdf.numPages > 100) throw new Error('O PDF tem mais de 100 páginas. Divida o arquivo em lotes menores.');
     const results = [];
     window.qrOpsOcrWarnings = [];
@@ -456,7 +451,7 @@
     const binary = atob(base64Pdf);
     const data = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) data[i] = binary.charCodeAt(i);
-    const pdf = await pdfjs.getDocument({ data }).promise;
+    const pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
     if (pdf.numPages > 100) {
       await pdf.destroy();
       throw new Error('O PDF tem mais de 100 páginas. Divida o arquivo em lotes menores.');

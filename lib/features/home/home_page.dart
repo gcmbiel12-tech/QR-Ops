@@ -2,11 +2,32 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../qr_create/qr_style_editor.dart';
+import '../qr_create/qr_visual_config.dart';
+
 class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.onNavigate, this.onAccountTap});
+  const HomePage({
+    super.key,
+    required this.onNavigate,
+    this.onAccountTap,
+    this.onStyleSelected,
+  });
 
   final ValueChanged<int> onNavigate;
   final VoidCallback? onAccountTap;
+  final ValueChanged<QrVisualModel>? onStyleSelected;
+
+  static const _featured = [
+    'home-cat',
+    'home-coffee',
+    'home-wifi',
+    'party-birthday',
+    'party-wedding',
+    'home-plaque',
+    'party-gift',
+    'home-photo',
+    'party-christmas',
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -61,52 +82,96 @@ class HomePage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 20),
-                Card(
-                  color: colors.primaryContainer,
-                  clipBehavior: Clip.antiAlias,
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
+                Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF00564C), Color(0xFF0B7A6C)],
+                    ),
+                  ),
+                  padding: const EdgeInsets.all(20),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Comece por aqui',
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Crie, leia e organize códigos.',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              key: const ValueKey('home-start-creating'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: const Color(0xFF00564C),
+                              ),
+                              onPressed: () => onNavigate(1),
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Criar agora'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Transform.rotate(
+                        angle: .06,
+                        child: QrStyleThumbnail(
+                          style: QrVisualLibrary.model('home-coffee').style,
+                          size: 108,
+                          radius: 18,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onStyleSelected case final onStyleSelected?) ...[
+                  const SizedBox(height: 24),
+                  Text(
+                    'QR Codes para decorar',
+                    style: theme.textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Toque em um estilo para usar no seu.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  QrSideScroller(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.qr_code_2_rounded,
-                          size: 42,
-                          color: colors.onPrimaryContainer,
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Comece por aqui',
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  color: colors.onPrimaryContainer,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Crie, leia e organize códigos.',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: colors.onPrimaryContainer,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              FilledButton.icon(
-                                key: const ValueKey('home-start-creating'),
-                                onPressed: () => onNavigate(1),
-                                icon: const Icon(Icons.add_rounded),
-                                label: const Text('Ir para criação'),
-                              ),
-                            ],
+                        for (final id in _featured)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: QrStyleCard(
+                              key: ValueKey('home-style-$id'),
+                              size: 124,
+                              style: QrVisualLibrary.model(id).style,
+                              label: QrVisualLibrary.model(id).name,
+                              onTap: () =>
+                                  onStyleSelected(QrVisualLibrary.model(id)),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
-                ),
+                ],
                 if (kIsWeb && MediaQuery.sizeOf(context).width < 600) ...[
                   const SizedBox(height: 12),
                   const _InstallAppSuggestion(),
@@ -122,7 +187,7 @@ class HomePage extends StatelessWidget {
                 ),
                 _AreaShortcut(
                   icon: Icons.document_scanner_outlined,
-                  title: 'Scanear texto',
+                  title: 'Escanear texto',
                   description: 'Texto em imagens e PDFs',
                   onTap: () => onNavigate(3),
                 ),
@@ -252,15 +317,29 @@ class _AreaShortcut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Card(
+      margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: ListTile(
-          leading: Icon(icon),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 4,
+          ),
+          leading: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(icon, size: 22, color: colors.onPrimaryContainer),
+          ),
           title: Text(title),
           subtitle: Text(description),
-          trailing: const Icon(Icons.arrow_forward_rounded),
+          trailing: const Icon(Icons.chevron_right_rounded),
         ),
       ),
     );

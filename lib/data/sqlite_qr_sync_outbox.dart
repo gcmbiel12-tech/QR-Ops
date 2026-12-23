@@ -87,7 +87,10 @@ class SqliteQrSyncOutbox implements PersistentQrSyncOutbox {
   }
 
   @override
-  Future<void> markConflicts(String ownerId, Set<String> idempotencyKeys) async {
+  Future<void> markConflicts(
+    String ownerId,
+    Set<String> idempotencyKeys,
+  ) async {
     if (idempotencyKeys.isEmpty) return;
     await database.transaction((txn) async {
       for (final key in idempotencyKeys) {
@@ -141,7 +144,11 @@ class SqliteQrSyncOutbox implements PersistentQrSyncOutbox {
         a.recordId == b.recordId &&
         a.type == b.type &&
         a.baseRevision == b.baseRevision &&
-        jsonEncode(a.record == null ? null : a.toStorageMap()['payload_json']) ==
-            jsonEncode(b.record == null ? null : b.toStorageMap()['payload_json']);
+        jsonEncode(
+              a.record == null ? null : a.toStorageMap()['payload_json'],
+            ) ==
+            jsonEncode(
+              b.record == null ? null : b.toStorageMap()['payload_json'],
+            );
   }
 }

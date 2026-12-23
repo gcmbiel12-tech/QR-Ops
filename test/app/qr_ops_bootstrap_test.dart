@@ -76,7 +76,10 @@ void main() {
 
 class _FakeRepository extends Fake implements QrRecordRepository {
   @override
-  Future<List<QrRecord>> listLatest({int limit = 100}) async => const [];
+  Future<List<QrRecord>> listLatest({
+    int limit = 100,
+    QrRecordOperation? operation,
+  }) async => const [];
 
   @override
   Future<int> pruneReadHistoryBefore(DateTime cutoff) async => 0;

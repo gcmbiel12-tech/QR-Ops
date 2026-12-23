@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:file_saver/file_saver.dart';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
+import 'barcode_format_label.dart';
 import 'qr_batch_scan_page.dart';
 import 'qr_image_decoder.dart';
 import 'qr_pdf_decoder.dart';
@@ -18,6 +19,7 @@ import 'qr_scanner_zoom_control.dart';
 import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
+import '../shared/save_user_file.dart';
 
 @immutable
 class QrScanResult {
@@ -243,7 +245,7 @@ class _QrScanPageState extends State<QrScanPage> {
       if (value == null || value.isEmpty) continue;
       final candidate = QrScanResult(
         value: value,
-        format: _formatLabel(barcode.format),
+        format: barcodeFormatLabel(barcode.format),
       );
       if (_pendingCameraResult?.value == candidate.value &&
           _pendingCameraResult?.format == candidate.format) {
@@ -504,7 +506,7 @@ class _QrScanPageState extends State<QrScanPage> {
       final value = barcode.rawValue;
       if (value == null || value.isEmpty) continue;
       _acceptResult(
-        QrScanResult(value: value, format: _formatLabel(barcode.format)),
+        QrScanResult(value: value, format: barcodeFormatLabel(barcode.format)),
         fromImage: fromImage,
       );
       return;
@@ -572,11 +574,11 @@ class _QrScanPageState extends State<QrScanPage> {
     }
 
     try {
-      await FileSaver.instance.saveFile(
+      await saveUserFile(
         name: 'qr-ops-resultados-pdf',
         bytes: Uint8List.fromList(utf8.encode(buffer.toString())),
-        fileExtension: 'txt',
-        mimeType: MimeType.text,
+        extension: 'txt',
+        mimeType: 'text/plain',
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -607,7 +609,7 @@ class _QrScanPageState extends State<QrScanPage> {
       await repository.insert(
         QrRecord.read(
           content: result.value,
-          symbology: result.format.toLowerCase().replaceAll(' ', '_'),
+          symbology: symbologyFromLabel(result.format),
           contentType: const QrContentInterpreter()
               .interpret(result.value)
               .kind
@@ -688,27 +690,6 @@ class _QrScanPageState extends State<QrScanPage> {
     return 'Não foi possível iniciar a câmera. Verifique as permissões '
         'e se outro aplicativo está utilizando a câmera.';
   }
-
-  String _formatLabel(BarcodeFormat format) => switch (format) {
-    BarcodeFormat.qrCode => 'QR Code',
-    BarcodeFormat.dataMatrix => 'Data Matrix',
-    BarcodeFormat.aztec => 'Aztec',
-    BarcodeFormat.pdf417 => 'PDF417',
-    BarcodeFormat.ean8 => 'EAN-8',
-    BarcodeFormat.ean13 => 'EAN-13',
-    BarcodeFormat.upcA => 'UPC-A',
-    BarcodeFormat.upcE => 'UPC-E',
-    BarcodeFormat.code128 => 'Code 128',
-    BarcodeFormat.code39 => 'Code 39',
-    BarcodeFormat.code93 => 'Code 93',
-    BarcodeFormat.codabar => 'Codabar',
-    BarcodeFormat.dataBar => 'DataBar',
-    BarcodeFormat.dataBarExpanded => 'DataBar expandido',
-    BarcodeFormat.maxiCode => 'MaxiCode',
-    // ignore: deprecated_member_use
-    BarcodeFormat.itf => 'ITF',
-    _ => 'Código de barras',
-  };
 
   Future<void> _copyResult() async {
     final result = _result;
@@ -852,6 +833,10 @@ class _QrScanPageState extends State<QrScanPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (_isIdle) ...[
+                          _buildCameraActions(),
+                          const SizedBox(height: 12),
+                        ],
                         _buildDropZone(),
                         const SizedBox(height: 12),
                         _buildPreview(),
@@ -1022,7 +1007,7 @@ class _QrScanPageState extends State<QrScanPage> {
                             icon: const Icon(Icons.qr_code_scanner_rounded),
                             label: const Text('Ler novamente'),
                           ),
-                        ] else ...[
+                        ] else if (!_isIdle) ...[
                           const SizedBox(height: 12),
                           const _MessageCard(
                             icon: Icons.center_focus_strong_rounded,
@@ -1042,6 +1027,13 @@ class _QrScanPageState extends State<QrScanPage> {
       ),
     );
   }
+
+  /// Waiting for the user to choose between the camera and a file.
+  bool get _isIdle =>
+      !_cameraEnabled &&
+      !_isStarting &&
+      _result == null &&
+      _errorMessage == null;
 
   Widget _buildSecurityHint(TextTheme textTheme) {
     if (!kIsWeb) return const SizedBox.shrink();
@@ -1145,7 +1137,8 @@ class _QrScanPageState extends State<QrScanPage> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: SizedBox(
-        height: 300,
+        // An idle camera is only a black box, so it stays small.
+        height: _isIdle && builder == null && _supportsCamera ? 120 : 300,
         child: _result != null
             ? const ColoredBox(
                 color: Colors.black,
@@ -1176,6 +1169,17 @@ class _QrScanPageState extends State<QrScanPage> {
                     },
                     errorBuilder: _buildScannerError,
                   ),
+                  if (_isIdle)
+                    const ColoredBox(
+                      color: Colors.black,
+                      child: Center(
+                        child: Icon(
+                          Icons.videocam_off_outlined,
+                          color: Colors.white70,
+                          size: 36,
+                        ),
+                      ),
+                    ),
                   if (_cameraEnabled)
                     IgnorePointer(
                       child: Center(

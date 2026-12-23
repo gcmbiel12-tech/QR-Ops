@@ -47,15 +47,23 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
   }
 
   @override
-  Future<List<QrRecord>> listLatest({int limit = 100}) async {
+  Future<List<QrRecord>> listLatest({
+    int limit = 100,
+    QrRecordOperation? operation,
+  }) async {
     if (limit < 1) {
       throw ArgumentError.value(limit, 'limit', 'Must be positive.');
     }
     final owner = syncOwnerContext?.userId;
     final rows = await _database.query(
       'qr_records',
-      where: _ownerClause(owner),
-      whereArgs: _ownerArgs(owner),
+      where: operation == null
+          ? _ownerClause(owner)
+          : '${_ownerClause(owner)} AND operation_type = ?',
+      whereArgs: [
+        ..._ownerArgs(owner),
+        if (operation != null) _operationToStorage(operation),
+      ],
       orderBy: 'created_at_ms DESC, id DESC',
       limit: limit,
     );
@@ -425,6 +433,7 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
     'description': record.description,
     'is_favorite': record.isFavorite ? 1 : 0,
     'category': record.category,
+    'visual_style': record.visualStyle,
     'created_at_ms': record.createdAt.toUtc().millisecondsSinceEpoch,
     'revision': record.revision,
   };
@@ -444,6 +453,7 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
       a.description == b.description &&
       a.isFavorite == b.isFavorite &&
       a.category == b.category &&
+      a.visualStyle == b.visualStyle &&
       a.createdAt.toUtc().millisecondsSinceEpoch ==
           b.createdAt.toUtc().millisecondsSinceEpoch;
 
@@ -466,6 +476,7 @@ class SqliteQrRecordRepository implements QrRecordRepository, QrSyncLocalStore {
       description: row['description'] as String? ?? '',
       isFavorite: (row['is_favorite'] as int? ?? 0) == 1,
       category: row['category'] as String? ?? '',
+      visualStyle: row['visual_style'] as String? ?? '',
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         row['created_at_ms']! as int,
         isUtc: true,

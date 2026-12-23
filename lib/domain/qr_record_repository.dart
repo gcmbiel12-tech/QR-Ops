@@ -3,7 +3,11 @@ import 'qr_record.dart';
 abstract interface class QrRecordRepository {
   Future<QrRecord> insert(QrRecord record);
 
-  Future<List<QrRecord>> listLatest({int limit = 100});
+  /// Lists the newest records, counting only [operation] when it is given.
+  Future<List<QrRecord>> listLatest({
+    int limit = 100,
+    QrRecordOperation? operation,
+  });
 
   Future<QrRecord?> findById(String id);
 

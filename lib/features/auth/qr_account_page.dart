@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -11,6 +10,7 @@ import '../../data/qr_sync_service.dart';
 import 'qr_plan_summary_card.dart';
 import 'qr_storage_summary_card.dart';
 import 'qr_sync_notice_card.dart';
+import '../shared/save_user_file.dart';
 
 class QrAccountPage extends StatefulWidget {
   const QrAccountPage({
@@ -171,6 +171,9 @@ class _QrAccountPageState extends State<QrAccountPage> {
                 'content': record.content,
                 'name': record.name,
                 'description': record.description,
+                'is_favorite': record.isFavorite,
+                'category': record.category,
+                'visual_style': record.visualStyle,
                 'created_at': record.createdAt.toUtc().toIso8601String(),
                 'revision': record.revision,
               },
@@ -178,13 +181,13 @@ class _QrAccountPageState extends State<QrAccountPage> {
             .toList(growable: false),
       };
       final date = exportedAt.toIso8601String().replaceAll(':', '-');
-      await FileSaver.instance.saveFile(
+      await saveUserFile(
         name: 'qrops-dados-da-conta-$date',
         bytes: Uint8List.fromList(
           utf8.encode(const JsonEncoder.withIndent('  ').convert(payload)),
         ),
-        fileExtension: 'json',
-        customMimeType: 'application/json',
+        extension: 'json',
+        mimeType: 'application/json',
       );
       if (mounted) {
         setState(

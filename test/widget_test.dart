@@ -96,7 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('qr-content-field-url')),
-      'exemplo.com',
+      'exemplo',
     );
     await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
     await tester.tap(find.byKey(const ValueKey('qr-create-button')));
@@ -114,7 +114,7 @@ void main() {
           .widget<TextField>(find.byKey(const ValueKey('qr-content-field-url')))
           .controller!
           .text,
-      'exemplo.com',
+      'exemplo',
     );
 
     await tester.enterText(
@@ -368,10 +368,10 @@ void main() {
     );
 
     final preview = tester.widget<QrCodePreview>(find.byType(QrCodePreview));
-    expect(preview.frame, QrFrameStyle.stars);
-    expect(preview.callToAction, '');
+    expect(preview.style.frame, QrFrameStyle.stars);
+    expect(preview.style.callToAction, '');
     expect(
-      preview.foreground,
+      preview.style.foreground,
       QrVisualLibrary.palette('purple-pink').foreground,
     );
     expect(find.byKey(const ValueKey('qr-preview')), findsOneWidget);
@@ -388,8 +388,10 @@ class _MemoryQrRecordRepository implements QrRecordRepository {
   }
 
   @override
-  Future<List<QrRecord>> listLatest({int limit = 100}) async =>
-      records.reversed.take(limit).toList(growable: false);
+  Future<List<QrRecord>> listLatest({
+    int limit = 100,
+    QrRecordOperation? operation,
+  }) async => records.reversed.take(limit).toList(growable: false);
 
   @override
   Future<QrRecord?> findById(String id) async {

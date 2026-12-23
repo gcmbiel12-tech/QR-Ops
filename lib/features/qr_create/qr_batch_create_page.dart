@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_ops_plan.dart';
+import '../shared/text_controllers_scope.dart';
 import 'qr_batch_export_service.dart';
 import 'qr_batch_parser.dart';
 import 'qr_code_preview.dart';
@@ -29,12 +31,15 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
   final _inputController = TextEditingController();
   List<String> _items = const [];
   Set<int> _selected = {};
+  Set<int> _saved = {};
   List<String> _duplicates = const [];
   List<String> _errors = const [];
   List<String> _parseErrors = const [];
   bool _hyphenLiteral = false;
   bool _saving = false;
   String _size = 'Médio';
+
+  Set<int> get _selectedToSave => _selected.difference(_saved);
 
   int get _previewSize => switch (_size) {
     'Pequeno' => 72,
@@ -50,6 +55,7 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
     final validationErrors = _validateItems(result.items, result.errors);
     setState(() {
       _items = result.items;
+      _saved = {};
       _selected = result.items.isEmpty
           ? <int>{}
           : Set<int>.from(List<int>.generate(result.items.length, (i) => i));
@@ -88,17 +94,17 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
     setState(() {
       final next = [..._items]..removeAt(index);
       _items = next;
-      _selected = {
-        for (final oldIndex in _selected)
-          if (oldIndex < index)
-            oldIndex
-          else if (oldIndex > index)
-            oldIndex - 1,
-      };
+      _selected = _withoutIndex(_selected, index);
+      _saved = _withoutIndex(_saved, index);
       _duplicates = _findDuplicates(next);
       _errors = _validateItems(next, _parseErrors);
     });
   }
+
+  Set<int> _withoutIndex(Set<int> indexes, int removed) => {
+    for (final index in indexes)
+      if (index < removed) index else if (index > removed) index - 1,
+  };
 
   List<String> _findDuplicates(List<String> items) {
     final seen = <String>{};
@@ -110,14 +116,14 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
   }
 
   Future<void> _edit(int index) async {
-    final controller = TextEditingController(text: _items[index]);
-    try {
-      final updated = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (_) => TextControllersScope(
+        initialTexts: [_items[index]],
+        builder: (dialogContext, controllers) => AlertDialog(
           title: const Text('Editar código'),
           content: TextField(
-            controller: controller,
+            controller: controllers.single,
             autofocus: true,
             maxLines: 3,
             decoration: const InputDecoration(
@@ -132,52 +138,49 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
             ),
             FilledButton(
               onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
+                  Navigator.pop(dialogContext, controllers.single.text.trim()),
               child: const Text('Aplicar'),
             ),
           ],
         ),
+      ),
+    );
+    if (updated == null || !mounted || updated == _items[index]) return;
+    if (updated.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('O conteúdo não pode ficar vazio.')),
       );
-      if (updated == null || !mounted) return;
-      if (updated.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('O conteúdo não pode ficar vazio.')),
-        );
-        return;
-      }
-      try {
-        widget.service.encode(updated);
-      } on Object {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('O conteúdo não pode ser codificado em um QR Code.'),
-          ),
-        );
-        return;
-      }
-      setState(() {
-        final next = [..._items];
-        next[index] = updated;
-        _items = next;
-        _duplicates = _findDuplicates(next);
-      });
-    } finally {
-      controller.dispose();
+      return;
     }
+    try {
+      widget.service.encode(updated);
+    } on Object {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('O conteúdo não pode ser codificado em um QR Code.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      final next = [..._items];
+      next[index] = updated;
+      _items = next;
+      _saved = {..._saved}..remove(index);
+      _duplicates = _findDuplicates(next);
+      _errors = _validateItems(next, _parseErrors);
+    });
   }
 
   Future<void> _saveSelected() async {
-    if (_saving || _selected.isEmpty || _errors.isNotEmpty) return;
-    final selectedItems = [
-      for (var i = 0; i < _items.length; i++)
-        if (_selected.contains(i)) _items[i],
-    ];
+    final indexes = _selectedToSave.toList()..sort();
+    if (_saving || indexes.isEmpty || _errors.isNotEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Salvar QR Codes selecionados?'),
         content: Text(
-          'Serão salvos ${selectedItems.length} QR Codes na biblioteca local.'
+          'Serão salvos ${indexes.length} QR Codes na biblioteca local.'
           '${_duplicates.isEmpty ? '' : '\nA prévia contém ${_duplicates.length} código(s) duplicado(s), mantidos conforme sua escolha.'}',
         ),
         actions: [
@@ -194,26 +197,33 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
     );
     if (confirmed != true || !mounted) return;
     setState(() => _saving = true);
-    var saved = 0;
-    final failures = <String>[];
+    final saved = <int>{};
     try {
-      for (final item in selectedItems) {
+      for (final index in indexes) {
         try {
-          await widget.service.create(item, contentType: 'text');
-          saved++;
+          await widget.service.create(
+            _items[index],
+            contentType: const QrContentInterpreter()
+                .interpret(_items[index])
+                .kind
+                .name,
+          );
+          saved.add(index);
         } on Object {
-          failures.add(item);
+          // Stays unsaved in the preview, so it can be tried again.
         }
       }
       if (!mounted) return;
-      if (saved > 0) widget.onRecordsCreated();
+      final failures = indexes.length - saved.length;
+      setState(() => _saved = {..._saved, ...saved});
+      if (saved.isNotEmpty) widget.onRecordsCreated();
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Resultado do salvamento'),
           content: Text(
-            '$saved de ${selectedItems.length} QR Codes salvos.'
-            '${failures.isEmpty ? '' : '\nFalhas: ${failures.length}. Os itens com falha continuam na prévia.'}',
+            '${saved.length} de ${indexes.length} QR Codes salvos.'
+            '${failures == 0 ? '' : '\nFalhas: $failures. Salve de novo para tentar só os itens com falha.'}',
           ),
           actions: [
             FilledButton(
@@ -417,7 +427,7 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
                                     _toggle(index, value ?? false),
                               ),
                               title: Text(
-                                item,
+                                _saved.contains(index) ? '$item • salvo' : item,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -453,7 +463,9 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
                         FilledButton.icon(
                           key: const ValueKey('qr-batch-save-selected'),
                           onPressed:
-                              _saving || _selected.isEmpty || _errors.isNotEmpty
+                              _saving ||
+                                  _selectedToSave.isEmpty ||
+                                  _errors.isNotEmpty
                               ? null
                               : _saveSelected,
                           icon: _saving
@@ -468,7 +480,7 @@ class _QrBatchCreatePageState extends State<QrBatchCreatePage> {
                           label: Text(
                             _saving
                                 ? 'Processando…'
-                                : 'Salvar selecionados (${_selected.length})',
+                                : 'Salvar selecionados (${_selectedToSave.length})',
                           ),
                         ),
                         PopupMenuButton<String>(

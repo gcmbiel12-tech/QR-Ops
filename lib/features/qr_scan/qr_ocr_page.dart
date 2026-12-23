@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:file_saver/file_saver.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +13,7 @@ import '../../domain/qr_record_repository.dart';
 import 'ocr_engine.dart';
 import 'ocr_pdf_engine.dart';
 import 'ocr_text_formatter.dart';
+import '../shared/save_user_file.dart';
 
 const int maxOcrImageBytes = 20 * 1024 * 1024;
 
@@ -77,7 +78,7 @@ class _QrOcrPageState extends State<QrOcrPage> {
         _pdfBytes = null;
         _sourceFileName = image.name;
         _message =
-            'Imagem pronta. Pressione Scanear para iniciar o reconhecimento.';
+            'Imagem pronta. Pressione Escanear para iniciar o reconhecimento.';
       });
     } on Object {
       if (mounted) {
@@ -135,8 +136,8 @@ class _QrOcrPageState extends State<QrOcrPage> {
         _pdfBytes = isPdf ? bytes : null;
         _savedRecord = null;
         _message = isPdf
-            ? 'PDF carregado. Pressione Scanear para extrair o texto e reconhecer páginas digitalizadas.'
-            : 'Imagem pronta. Pressione Scanear para iniciar o reconhecimento.';
+            ? 'PDF carregado. Pressione Escanear para extrair o texto e reconhecer páginas digitalizadas.'
+            : 'Imagem pronta. Pressione Escanear para iniciar o reconhecimento.';
       });
     } on Object {
       if (mounted) {
@@ -272,11 +273,11 @@ class _QrOcrPageState extends State<QrOcrPage> {
     final text = _resultController.text;
     if (text.isEmpty || _busy) return;
     try {
-      await FileSaver.instance.saveFile(
+      await saveUserFile(
         name: 'qr-ops-texto-reconhecido',
         bytes: Uint8List.fromList(utf8.encode(text)),
-        fileExtension: 'txt',
-        mimeType: MimeType.text,
+        extension: 'txt',
+        mimeType: 'text/plain',
       );
       if (mounted) {
         setState(() => _message = 'Arquivo TXT preparado para salvar.');
@@ -328,7 +329,7 @@ class _QrOcrPageState extends State<QrOcrPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Scanear texto',
+                  'Escanear texto',
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 12),
@@ -399,7 +400,7 @@ class _QrOcrPageState extends State<QrOcrPage> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.document_scanner_outlined),
-                    label: Text(_busy ? 'Reconhecendo…' : 'Scanear'),
+                    label: Text(_busy ? 'Reconhecendo…' : 'Escanear'),
                   ),
                 ],
                 if (_message != null) ...[

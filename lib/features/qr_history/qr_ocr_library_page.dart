@@ -1,12 +1,13 @@
 import 'dart:convert';
 
-import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
+import '../shared/text_controllers_scope.dart';
+import '../shared/save_user_file.dart';
 
 class QrOcrLibraryPage extends StatefulWidget {
   const QrOcrLibraryPage({
@@ -43,7 +44,10 @@ class _QrOcrLibraryPageState extends State<QrOcrLibraryPage> {
   }
 
   Future<List<QrRecord>> _load() async =>
-      (await widget.repository.listLatest(limit: 10000))
+      (await widget.repository.listLatest(
+            limit: 10000,
+            operation: QrRecordOperation.ocr,
+          ))
           .where((record) => record.operation == QrRecordOperation.ocr)
           .toList(growable: false);
 
@@ -58,11 +62,11 @@ class _QrOcrLibraryPageState extends State<QrOcrLibraryPage> {
   }
 
   Future<void> _download(String text, String filename) async {
-    await FileSaver.instance.saveFile(
+    await saveUserFile(
       name: filename,
       bytes: Uint8List.fromList(utf8.encode(text)),
-      fileExtension: 'txt',
-      mimeType: MimeType.text,
+      extension: 'txt',
+      mimeType: 'text/plain',
     );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -78,135 +82,134 @@ class _QrOcrLibraryPageState extends State<QrOcrLibraryPage> {
   }
 
   Future<void> _details(QrRecord record) async {
-    final name = TextEditingController(text: record.name);
-    final text = TextEditingController(text: record.content);
     var saving = false;
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, updateDialog) => AlertDialog(
-            title: Text(
-              record.name.trim().isEmpty ? 'Texto reconhecido' : record.name,
-            ),
-            content: SizedBox(
-              width: 560,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: name,
-                      decoration: const InputDecoration(
-                        labelText: 'Nome (opcional)',
-                        border: OutlineInputBorder(),
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => TextControllersScope(
+        initialTexts: [record.name, record.content],
+        builder: (_, controllers) => StatefulBuilder(
+          builder: (context, updateDialog) {
+            final [name, text] = controllers;
+            return AlertDialog(
+              title: Text(
+                record.name.trim().isEmpty ? 'Texto reconhecido' : record.name,
+              ),
+              content: SizedBox(
+                width: 560,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: name,
+                        decoration: const InputDecoration(
+                          labelText: 'Nome (opcional)',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: text,
-                      minLines: 6,
-                      maxLines: 14,
-                      decoration: const InputDecoration(
-                        labelText: 'Texto OCR editável',
-                        border: OutlineInputBorder(),
-                        alignLabelWithHint: true,
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: text,
+                        minLines: 6,
+                        maxLines: 14,
+                        decoration: const InputDecoration(
+                          labelText: 'Texto OCR editável',
+                          border: OutlineInputBorder(),
+                          alignLabelWithHint: true,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'A imagem original não é armazenada. Abrir este item não executa OCR novamente.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      Text(
+                        'A imagem original não é armazenada. Abrir este item não executa OCR novamente.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Fechar'),
-              ),
-              TextButton.icon(
-                onPressed: text.text.isEmpty ? null : () => _copy(text.text),
-                icon: const Icon(Icons.copy),
-                label: const Text('Copiar'),
-              ),
-              TextButton.icon(
-                onPressed: text.text.isEmpty
-                    ? null
-                    : () => _download(
-                        text.text,
-                        'qr-ops-ocr-${record.id.substring(0, 8)}',
-                      ),
-                icon: const Icon(Icons.download),
-                label: const Text('Baixar TXT'),
-              ),
-              TextButton.icon(
-                onPressed: text.text.isEmpty ? null : () => _share(text.text),
-                icon: const Icon(Icons.share),
-                label: const Text('Compartilhar'),
-              ),
-              FilledButton(
-                onPressed: saving || text.text.trim().isEmpty
-                    ? null
-                    : () async {
-                        updateDialog(() => saving = true);
-                        try {
-                          final updated = QrRecord(
-                            id: record.id,
-                            operation: QrRecordOperation.ocr,
-                            symbology: 'text',
-                            contentType: 'ocr_text',
-                            content: text.text,
-                            name: name.text.trim(),
-                            description: record.description,
-                            createdAt: record.createdAt,
-                            revision: record.revision,
-                          );
-                          final success = await widget.repository.updateById(
-                            updated,
-                          );
-                          if (!success) {
-                            throw StateError(
-                              'O registro OCR não foi encontrado.',
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Fechar'),
+                ),
+                TextButton.icon(
+                  onPressed: text.text.isEmpty ? null : () => _copy(text.text),
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copiar'),
+                ),
+                TextButton.icon(
+                  onPressed: text.text.isEmpty
+                      ? null
+                      : () => _download(
+                          text.text,
+                          'qr-ops-ocr-${record.id.substring(0, 8)}',
+                        ),
+                  icon: const Icon(Icons.download),
+                  label: const Text('Baixar TXT'),
+                ),
+                TextButton.icon(
+                  onPressed: text.text.isEmpty ? null : () => _share(text.text),
+                  icon: const Icon(Icons.share),
+                  label: const Text('Compartilhar'),
+                ),
+                FilledButton(
+                  onPressed: saving || text.text.trim().isEmpty
+                      ? null
+                      : () async {
+                          updateDialog(() => saving = true);
+                          try {
+                            final updated = QrRecord(
+                              id: record.id,
+                              operation: QrRecordOperation.ocr,
+                              symbology: 'text',
+                              contentType: 'ocr_text',
+                              content: text.text,
+                              name: name.text.trim(),
+                              description: record.description,
+                              createdAt: record.createdAt,
+                              revision: record.revision,
                             );
-                          }
-                          if (mounted) _reload();
-                          if (dialogContext.mounted) {
-                            Navigator.pop(dialogContext);
-                          }
-                          if (mounted) {
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Alterações salvas.'),
-                              ),
+                            final success = await widget.repository.updateById(
+                              updated,
                             );
-                          }
-                        } on Object {
-                          updateDialog(() => saving = false);
-                          if (dialogContext.mounted) {
-                            ScaffoldMessenger.of(dialogContext).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Não foi possível salvar as alterações.',
+                            if (!success) {
+                              throw StateError(
+                                'O registro OCR não foi encontrado.',
+                              );
+                            }
+                            if (mounted) _reload();
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(this.context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Alterações salvas.'),
                                 ),
-                              ),
-                            );
+                              );
+                            }
+                          } on Object {
+                            updateDialog(() => saving = false);
+                            if (dialogContext.mounted) {
+                              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Não foi possível salvar as alterações.',
+                                  ),
+                                ),
+                              );
+                            }
                           }
-                        }
-                      },
-                child: Text(saving ? 'Salvando…' : 'Salvar alterações'),
-              ),
-            ],
-          ),
+                        },
+                  child: Text(saving ? 'Salvando…' : 'Salvar alterações'),
+                ),
+              ],
+            );
+          },
         ),
-      );
-    } finally {
-      name.dispose();
-      text.dispose();
-    }
+      ),
+    );
   }
 
   Future<void> _deleteSelected(List<QrRecord> records) async {

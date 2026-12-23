@@ -50,6 +50,19 @@ class QrOpsPlans {
     'creator-clean',
     'business-blue',
     'business-minimal',
+    'home-wifi',
+    'home-coffee',
+    'home-plaque',
+    'home-cat',
+    'home-photo',
+    'party-birthday',
+    'party-christmas',
+    'party-gift',
+    'party-wedding',
+    'party-love',
+    'creator-gradient',
+    'creator-sticker',
+    'commerce-menu',
   };
   static const allVisualModels = <String>{
     ...basicVisualModels,
@@ -64,6 +77,14 @@ class QrOpsPlans {
     'classic',
     'corporate-blue',
     'minimal',
+    'coffee',
+    'olive',
+    'rose',
+    'sky',
+    'night-cat',
+    'party',
+    'christmas',
+    'tropical',
   };
   static const allVisualPalettes = <String>{
     ...basicVisualPalettes,
@@ -76,7 +97,21 @@ class QrOpsPlans {
     'lavender',
     'charcoal',
   };
-  static const basicVisualFrames = <String>{'none', 'simple', 'text'};
+  static const basicVisualFrames = <String>{
+    'none',
+    'simple',
+    'text',
+    'plaque',
+    'mug',
+    'house',
+    'cat',
+    'polaroid',
+    'wreath',
+    'sticker',
+    'gift',
+    'party',
+    'christmas',
+  };
   static const allVisualFrames = <String>{
     ...basicVisualFrames,
     'floral',

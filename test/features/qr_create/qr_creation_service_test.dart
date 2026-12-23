@@ -163,7 +163,7 @@ void main() {
           type: QrContentType.url,
           value: 'javascript:alert(1)',
         ),
-        const QrContentDraft(type: QrContentType.url, value: 'exemplo.com'),
+        const QrContentDraft(type: QrContentType.url, value: 'exemplo'),
         const QrContentDraft(
           type: QrContentType.url,
           value: 'htp://example.com',
@@ -248,12 +248,8 @@ void main() {
     }
   });
 
-  test('rejects URL spaces instead of silently encoding or trimming them', () {
-    for (final url in [
-      'https://example.com/a b',
-      ' https://example.com',
-      'https://example.com ',
-    ]) {
+  test('rejects spaces inside a URL instead of silently encoding them', () {
+    for (final url in ['https://example.com/a b', 'https://exa mple.com']) {
       expect(
         () => service.compose(
           QrContentDraft(type: QrContentType.url, value: url),
@@ -275,7 +271,7 @@ void main() {
   test('validates empty and malformed input for every content type', () {
     final invalidDrafts = [
       const QrContentDraft(type: QrContentType.text),
-      const QrContentDraft(type: QrContentType.url, value: 'example.com'),
+      const QrContentDraft(type: QrContentType.url, value: 'example'),
       const QrContentDraft(type: QrContentType.phone, value: ''),
       const QrContentDraft(type: QrContentType.phone, value: 'abc'),
       const QrContentDraft(type: QrContentType.email, value: ''),

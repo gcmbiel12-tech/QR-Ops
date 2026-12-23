@@ -1,30 +1,194 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 enum QrVisualCategory {
-  creators('Redes sociais e criadores'),
-  business('Empresas e profissionais'),
-  commerce('Comércio e serviços'),
-  events('Eventos e divulgação');
+  home('Casa'),
+  celebrations('Festas'),
+  creators('Redes sociais'),
+  business('Empresas'),
+  commerce('Comércio'),
+  events('Eventos');
 
   const QrVisualCategory(this.label);
   final String label;
 }
 
 enum QrFrameStyle {
-  none('Sem moldura', ''),
-  simple('Clássica', ''),
-  floral('Flores', ''),
-  botanical('Folhas botânicas', ''),
-  stars('Estrelas', ''),
-  hearts('Corações', ''),
-  confetti('Confetes', ''),
-  text('Moldura com texto', '');
+  none('Sem moldura'),
+  simple('Clássica'),
+  text('Com frase', hasCallToAction: true),
+  plaque('Plaquinha', hasCallToAction: true, isObject: true),
+  mug('Xícara', hasCallToAction: true, isObject: true),
+  house('Casinha', hasCallToAction: true, isObject: true),
+  cat('Gatinho', hasCallToAction: true, isObject: true),
+  polaroid('Foto', hasCallToAction: true, isObject: true),
+  wreath('Guirlanda', hasCallToAction: true, isObject: true),
+  sticker('Adesivo', hasCallToAction: true, isObject: true),
+  gift('Presente', hasCallToAction: true, isObject: true),
+  party('Festa', hasCallToAction: true, isObject: true),
+  christmas('Natal', hasCallToAction: true, isObject: true),
+  floral('Flores'),
+  botanical('Folhas'),
+  stars('Estrelas'),
+  hearts('Corações'),
+  confetti('Confetes');
 
-  const QrFrameStyle(this.label, this.defaultCallToAction);
+  const QrFrameStyle(
+    this.label, {
+    this.hasCallToAction = false,
+    this.isObject = false,
+  });
+
   final String label;
-  final String defaultCallToAction;
+  final bool hasCallToAction;
 
-  bool get hasCallToAction => this == QrFrameStyle.text;
+  /// Drawn as an object that holds the code, instead of a border around it.
+  final bool isObject;
+}
+
+enum QrModuleShape {
+  square('Quadrados'),
+  rounded('Suaves'),
+  dots('Bolinhas'),
+  hearts('Corações'),
+  sparkles('Brilhos');
+
+  const QrModuleShape(this.label);
+  final String label;
+}
+
+enum QrEyeShape {
+  square('Retos'),
+  rounded('Suaves'),
+  circle('Redondos'),
+  leaf('Folha');
+
+  const QrEyeShape(this.label);
+  final String label;
+}
+
+/// The look saved with a QR Code. The custom logo is kept only on the device.
+@immutable
+class QrVisualStyle {
+  const QrVisualStyle({
+    this.foreground = const Color(0xFF000000),
+    this.background = const Color(0xFFFFFFFF),
+    this.accent,
+    this.gradient = false,
+    this.modules = QrModuleShape.square,
+    this.eyes = QrEyeShape.square,
+    this.frame = QrFrameStyle.none,
+    this.callToAction = '',
+  });
+
+  static const minimumContrast = 4.5;
+
+  final Color foreground;
+  final Color background;
+
+  /// Second color, for the frame, the corners and the gradient.
+  final Color? accent;
+  final bool gradient;
+  final QrModuleShape modules;
+  final QrEyeShape eyes;
+  final QrFrameStyle frame;
+  final String callToAction;
+
+  Color get accentColor => accent ?? foreground;
+
+  /// The phrase to draw; empty when the frame has no place for it.
+  String get label => frame.hasCallToAction ? callToAction.trim() : '';
+
+  bool get _accentIsReadable =>
+      contrastRatio(accentColor, background) >= minimumContrast;
+
+  bool get usesGradient => gradient && _accentIsReadable;
+
+  /// Center of the three corners; a pale accent would harm the reading.
+  Color get pupilColor => _accentIsReadable ? accentColor : foreground;
+
+  QrVisualStyle copyWith({
+    Color? foreground,
+    Color? background,
+    Color? Function()? accent,
+    bool? gradient,
+    QrModuleShape? modules,
+    QrEyeShape? eyes,
+    QrFrameStyle? frame,
+    String? callToAction,
+  }) => QrVisualStyle(
+    foreground: foreground ?? this.foreground,
+    background: background ?? this.background,
+    accent: accent == null ? this.accent : accent(),
+    gradient: gradient ?? this.gradient,
+    modules: modules ?? this.modules,
+    eyes: eyes ?? this.eyes,
+    frame: frame ?? this.frame,
+    callToAction: callToAction ?? this.callToAction,
+  );
+
+  String encode() => jsonEncode({
+    'foreground': foreground.toARGB32(),
+    'background': background.toARGB32(),
+    if (accent case final accent?) 'accent': accent.toARGB32(),
+    'gradient': gradient,
+    'modules': modules.name,
+    'eyes': eyes.name,
+    'frame': frame.name,
+    'call_to_action': callToAction,
+  });
+
+  /// Falls back to the default look for missing, invalid or unreadable styles.
+  /// Styles saved before the shapes existed keep the square ones.
+  static QrVisualStyle decode(String value) {
+    if (value.isEmpty) return const QrVisualStyle();
+    try {
+      final data = jsonDecode(value) as Map<String, dynamic>;
+      Color opaque(Object? argb) => Color(0xFF000000 | (argb as int));
+      final style = QrVisualStyle(
+        foreground: opaque(data['foreground']),
+        background: opaque(data['background']),
+        accent: data['accent'] == null ? null : opaque(data['accent']),
+        gradient: data['gradient'] as bool? ?? false,
+        modules: QrModuleShape.values.byName(
+          data['modules'] as String? ?? 'square',
+        ),
+        eyes: QrEyeShape.values.byName(data['eyes'] as String? ?? 'square'),
+        frame: QrFrameStyle.values.byName(data['frame'] as String),
+        callToAction: data['call_to_action'] as String? ?? '',
+      );
+      return contrastRatio(style.foreground, style.background) < minimumContrast
+          ? const QrVisualStyle()
+          : style;
+    } on Object {
+      return const QrVisualStyle();
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is QrVisualStyle &&
+      other.foreground == foreground &&
+      other.background == background &&
+      other.accent == accent &&
+      other.gradient == gradient &&
+      other.modules == modules &&
+      other.eyes == eyes &&
+      other.frame == frame &&
+      other.callToAction == callToAction;
+
+  @override
+  int get hashCode => Object.hash(
+    foreground,
+    background,
+    accent,
+    gradient,
+    modules,
+    eyes,
+    frame,
+    callToAction,
+  );
 }
 
 class QrVisualPalette {
@@ -33,30 +197,54 @@ class QrVisualPalette {
     required this.name,
     required this.foreground,
     required this.background,
+    this.accent,
   });
 
   final String id;
   final String name;
   final Color foreground;
   final Color background;
+  final Color? accent;
 }
 
 class QrVisualModel {
   const QrVisualModel({
     required this.id,
     required this.name,
-    required this.description,
     required this.category,
     required this.paletteId,
-    required this.frame,
+    this.frame = QrFrameStyle.none,
+    this.modules = QrModuleShape.square,
+    this.eyes = QrEyeShape.square,
+    this.gradient = false,
+    this.callToAction = '',
   });
 
   final String id;
   final String name;
-  final String description;
   final QrVisualCategory category;
   final String paletteId;
   final QrFrameStyle frame;
+  final QrModuleShape modules;
+  final QrEyeShape eyes;
+  final bool gradient;
+
+  /// Suggested phrase, which the user can change.
+  final String callToAction;
+
+  QrVisualStyle get style {
+    final palette = QrVisualLibrary.palette(paletteId);
+    return QrVisualStyle(
+      foreground: palette.foreground,
+      background: palette.background,
+      accent: palette.accent,
+      gradient: gradient,
+      modules: modules,
+      eyes: eyes,
+      frame: frame,
+      callToAction: callToAction,
+    );
+  }
 }
 
 /// Central registry for reusable styles. A model only changes visual settings,
@@ -65,6 +253,62 @@ class QrVisualLibrary {
   QrVisualLibrary._();
 
   static const palettes = <QrVisualPalette>[
+    QrVisualPalette(
+      id: 'coffee',
+      name: 'Café',
+      foreground: Color(0xFF4A2C1D),
+      background: Color(0xFFFFFBF5),
+      accent: Color(0xFF9A5B33),
+    ),
+    QrVisualPalette(
+      id: 'olive',
+      name: 'Oliva',
+      foreground: Color(0xFF39462B),
+      background: Color(0xFFFCFBF4),
+      accent: Color(0xFF7C8B4F),
+    ),
+    QrVisualPalette(
+      id: 'rose',
+      name: 'Rosé',
+      foreground: Color(0xFF7A1F3D),
+      background: Color(0xFFFFF8F9),
+      accent: Color(0xFFC2456B),
+    ),
+    QrVisualPalette(
+      id: 'sky',
+      name: 'Céu',
+      foreground: Color(0xFF0F3D66),
+      background: Color(0xFFF7FBFF),
+      accent: Color(0xFF2B7CB8),
+    ),
+    QrVisualPalette(
+      id: 'night-cat',
+      name: 'Noite',
+      foreground: Color(0xFF2B2745),
+      background: Color(0xFFFFFFFF),
+      accent: Color(0xFF5B4B8A),
+    ),
+    QrVisualPalette(
+      id: 'party',
+      name: 'Festa',
+      foreground: Color(0xFF43167A),
+      background: Color(0xFFFFFFFF),
+      accent: Color(0xFFD6337C),
+    ),
+    QrVisualPalette(
+      id: 'christmas',
+      name: 'Natal',
+      foreground: Color(0xFF14512F),
+      background: Color(0xFFFFFDF8),
+      accent: Color(0xFFC0272D),
+    ),
+    QrVisualPalette(
+      id: 'tropical',
+      name: 'Tropical',
+      foreground: Color(0xFF0B4F4A),
+      background: Color(0xFFFFFDF6),
+      accent: Color(0xFFD2512A),
+    ),
     QrVisualPalette(
       id: 'classic',
       name: 'Preto e branco',
@@ -141,9 +385,138 @@ class QrVisualLibrary {
 
   static const models = <QrVisualModel>[
     QrVisualModel(
+      id: 'home-wifi',
+      name: 'Casinha do Wi-Fi',
+      category: QrVisualCategory.home,
+      paletteId: 'sky',
+      frame: QrFrameStyle.house,
+      modules: QrModuleShape.rounded,
+      eyes: QrEyeShape.rounded,
+      callToAction: 'Wi-Fi da casa',
+    ),
+    QrVisualModel(
+      id: 'home-coffee',
+      name: 'Cantinho do café',
+      category: QrVisualCategory.home,
+      paletteId: 'coffee',
+      frame: QrFrameStyle.mug,
+      modules: QrModuleShape.rounded,
+      eyes: QrEyeShape.circle,
+      callToAction: 'Hora do café',
+    ),
+    QrVisualModel(
+      id: 'home-plaque',
+      name: 'Plaquinha',
+      category: QrVisualCategory.home,
+      paletteId: 'olive',
+      frame: QrFrameStyle.plaque,
+      modules: QrModuleShape.rounded,
+      eyes: QrEyeShape.leaf,
+      callToAction: 'Boas-vindas',
+    ),
+    QrVisualModel(
+      id: 'home-cat',
+      name: 'Gatinho',
+      category: QrVisualCategory.home,
+      paletteId: 'night-cat',
+      frame: QrFrameStyle.cat,
+      modules: QrModuleShape.dots,
+      eyes: QrEyeShape.circle,
+      callToAction: 'Miau!',
+    ),
+    QrVisualModel(
+      id: 'home-photo',
+      name: 'Foto instantânea',
+      category: QrVisualCategory.home,
+      paletteId: 'rose',
+      frame: QrFrameStyle.polaroid,
+      modules: QrModuleShape.dots,
+      eyes: QrEyeShape.rounded,
+      callToAction: 'Nossos momentos',
+    ),
+    QrVisualModel(
+      id: 'party-birthday',
+      name: 'Aniversário',
+      category: QrVisualCategory.celebrations,
+      paletteId: 'party',
+      frame: QrFrameStyle.party,
+      modules: QrModuleShape.dots,
+      eyes: QrEyeShape.circle,
+      gradient: true,
+      callToAction: 'Feliz aniversário',
+    ),
+    QrVisualModel(
+      id: 'party-christmas',
+      name: 'Natal',
+      category: QrVisualCategory.celebrations,
+      paletteId: 'christmas',
+      frame: QrFrameStyle.christmas,
+      modules: QrModuleShape.sparkles,
+      eyes: QrEyeShape.rounded,
+      callToAction: 'Feliz Natal',
+    ),
+    QrVisualModel(
+      id: 'party-gift',
+      name: 'Presente',
+      category: QrVisualCategory.celebrations,
+      paletteId: 'rose',
+      frame: QrFrameStyle.gift,
+      modules: QrModuleShape.rounded,
+      eyes: QrEyeShape.rounded,
+      callToAction: 'Para você',
+    ),
+    QrVisualModel(
+      id: 'party-wedding',
+      name: 'Casamento',
+      category: QrVisualCategory.celebrations,
+      paletteId: 'olive',
+      frame: QrFrameStyle.wreath,
+      modules: QrModuleShape.dots,
+      eyes: QrEyeShape.leaf,
+      callToAction: 'Nosso grande dia',
+    ),
+    QrVisualModel(
+      id: 'party-love',
+      name: 'Com amor',
+      category: QrVisualCategory.celebrations,
+      paletteId: 'rose',
+      frame: QrFrameStyle.sticker,
+      modules: QrModuleShape.hearts,
+      eyes: QrEyeShape.circle,
+      callToAction: 'Com amor',
+    ),
+    QrVisualModel(
+      id: 'creator-gradient',
+      name: 'Degradê',
+      category: QrVisualCategory.creators,
+      paletteId: 'party',
+      modules: QrModuleShape.rounded,
+      eyes: QrEyeShape.rounded,
+      gradient: true,
+    ),
+    QrVisualModel(
+      id: 'creator-sticker',
+      name: 'Adesivo',
+      category: QrVisualCategory.creators,
+      paletteId: 'tropical',
+      frame: QrFrameStyle.sticker,
+      modules: QrModuleShape.dots,
+      eyes: QrEyeShape.circle,
+      callToAction: 'Me siga',
+    ),
+    QrVisualModel(
+      id: 'commerce-menu',
+      name: 'Cardápio',
+      category: QrVisualCategory.commerce,
+      paletteId: 'coffee',
+      frame: QrFrameStyle.plaque,
+      modules: QrModuleShape.rounded,
+      eyes: QrEyeShape.rounded,
+      callToAction: 'Nosso cardápio',
+    ),
+    QrVisualModel(
       id: 'creator-pop',
       name: 'Criador vibrante',
-      description: 'Lavanda com moldura de estrelas.',
       category: QrVisualCategory.creators,
       paletteId: 'purple-pink',
       frame: QrFrameStyle.stars,
@@ -151,7 +524,6 @@ class QrVisualLibrary {
     QrVisualModel(
       id: 'creator-clean',
       name: 'Perfil minimalista',
-      description: 'Contraste clássico, sem moldura.',
       category: QrVisualCategory.creators,
       paletteId: 'classic',
       frame: QrFrameStyle.none,
@@ -159,7 +531,6 @@ class QrVisualLibrary {
     QrVisualModel(
       id: 'creator-floral',
       name: 'Floral delicado',
-      description: 'Tons suaves e detalhes de flores.',
       category: QrVisualCategory.creators,
       paletteId: 'lavender',
       frame: QrFrameStyle.floral,
@@ -167,7 +538,6 @@ class QrVisualLibrary {
     QrVisualModel(
       id: 'business-blue',
       name: 'Corporativo azul',
-      description: 'Azul sóbrio com moldura discreta.',
       category: QrVisualCategory.business,
       paletteId: 'corporate-blue',
       frame: QrFrameStyle.simple,
@@ -175,7 +545,6 @@ class QrVisualLibrary {
     QrVisualModel(
       id: 'business-minimal',
       name: 'Profissional essencial',
-      description: 'Tons quentes e aparência minimalista.',
       category: QrVisualCategory.business,
       paletteId: 'minimal',
       frame: QrFrameStyle.text,
@@ -183,7 +552,6 @@ class QrVisualLibrary {
     QrVisualModel(
       id: 'commerce-green',
       name: 'Serviços em verde',
-      description: 'Verde escuro com folhas botânicas.',
       category: QrVisualCategory.commerce,
       paletteId: 'forest',
       frame: QrFrameStyle.botanical,
@@ -191,7 +559,6 @@ class QrVisualLibrary {
     QrVisualModel(
       id: 'commerce-blue',
       name: 'Cardápio e avaliações',
-      description: 'Azul nítido com moldura geométrica.',
       category: QrVisualCategory.commerce,
       paletteId: 'ocean',
       frame: QrFrameStyle.simple,
@@ -199,7 +566,6 @@ class QrVisualLibrary {
     QrVisualModel(
       id: 'event-scan',
       name: 'Convite festivo',
-      description: 'Moldura com confetes para eventos.',
       category: QrVisualCategory.events,
       paletteId: 'sunset',
       frame: QrFrameStyle.confetti,
@@ -207,7 +573,6 @@ class QrVisualLibrary {
     QrVisualModel(
       id: 'event-contact',
       name: 'Romântico',
-      description: 'Detalhes de coração em tons de vinho.',
       category: QrVisualCategory.events,
       paletteId: 'berry',
       frame: QrFrameStyle.hearts,

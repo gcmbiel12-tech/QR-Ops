@@ -219,8 +219,7 @@ class _FakeAuthGateway implements QrAuthGateway {
   Future<void> dispose() => _controller.close();
 
   @override
-  Stream<QrPasswordRecoveryEvent> get passwordRecoveryEvents =>
-      recovery.stream;
+  Stream<QrPasswordRecoveryEvent> get passwordRecoveryEvents => recovery.stream;
 
   @override
   Future<void> updatePassword(String newPassword) async {

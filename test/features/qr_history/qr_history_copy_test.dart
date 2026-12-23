@@ -221,8 +221,10 @@ class _MemoryQrRecordRepository implements QrRecordRepository {
   }
 
   @override
-  Future<List<QrRecord>> listLatest({int limit = 100}) async =>
-      records.reversed.take(limit).toList(growable: false);
+  Future<List<QrRecord>> listLatest({
+    int limit = 100,
+    QrRecordOperation? operation,
+  }) async => records.reversed.take(limit).toList(growable: false);
 
   @override
   Future<QrRecord?> findById(String id) async {

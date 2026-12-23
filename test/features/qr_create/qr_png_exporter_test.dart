@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_ops/domain/qr_record_repository.dart';
 import 'package:qr_ops/features/qr_create/qr_creation_service.dart';
 import 'package:qr_ops/features/qr_create/qr_png_exporter.dart';
+import 'package:qr_ops/features/qr_create/qr_visual_config.dart';
 
 void main() {
   const exporter = QrPngExporter();
@@ -32,8 +33,7 @@ void main() {
       exporter.export(
         matrix,
         dimension: 256,
-        foreground: const Color(0xFFAAAAAA),
-        background: const Color(0xFFFFFFFF),
+        style: const QrVisualStyle(foreground: Color(0xFFAAAAAA)),
       ),
       throwsArgumentError,
     );

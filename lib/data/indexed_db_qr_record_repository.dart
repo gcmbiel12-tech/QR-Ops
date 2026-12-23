@@ -101,7 +101,10 @@ class IndexedDbQrRecordRepository
   }
 
   @override
-  Future<List<QrRecord>> listLatest({int limit = 100}) async {
+  Future<List<QrRecord>> listLatest({
+    int limit = 100,
+    QrRecordOperation? operation,
+  }) async {
     if (limit < 1) {
       throw ArgumentError.value(limit, 'limit', 'Must be positive.');
     }
@@ -118,7 +121,9 @@ class IndexedDbQrRecordRepository
         autoAdvance: true,
       )) {
         if (!_belongsToOwner(cursor.value, owner)) continue;
-        records.add(_fromRow(cursor.value));
+        final record = _fromRow(cursor.value);
+        if (operation != null && record.operation != operation) continue;
+        records.add(record);
         if (records.length == limit) break;
       }
       await transaction.completed;
@@ -619,6 +624,7 @@ class IndexedDbQrRecordRepository
     'description': record.description,
     'is_favorite': record.isFavorite,
     'category': record.category,
+    'visual_style': record.visualStyle,
     'created_at_ms': record.createdAt.toUtc().millisecondsSinceEpoch,
     'revision': record.revision,
   };
@@ -652,6 +658,7 @@ class IndexedDbQrRecordRepository
       a.description == b.description &&
       a.isFavorite == b.isFavorite &&
       a.category == b.category &&
+      a.visualStyle == b.visualStyle &&
       a.createdAt.toUtc().millisecondsSinceEpoch ==
           b.createdAt.toUtc().millisecondsSinceEpoch;
 
@@ -690,6 +697,9 @@ class IndexedDbQrRecordRepository
           : '',
       isFavorite: row['is_favorite'] == true,
       category: row['category'] is String ? row['category'] as String : '',
+      visualStyle: row['visual_style'] is String
+          ? row['visual_style'] as String
+          : '',
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         timestamp.toInt(),
         isUtc: true,

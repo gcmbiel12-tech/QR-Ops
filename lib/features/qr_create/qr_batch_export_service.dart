@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:file_saver/file_saver.dart';
+
 import 'package:qr/qr.dart';
 
 import 'qr_creation_service.dart';
 import 'qr_png_exporter.dart';
+import 'qr_visual_config.dart';
+import '../shared/save_user_file.dart';
 
 class QrBatchExportService {
   const QrBatchExportService({this.pngExporter = const QrPngExporter()});
@@ -29,6 +31,7 @@ class QrBatchExportService {
     List<String> contents,
     QrCreationService service, {
     String size = 'Médio',
+    List<QrVisualStyle>? styles,
   }) async {
     if (contents.isEmpty) throw ArgumentError('Selecione ao menos um QR Code.');
     final archive = Archive();
@@ -42,7 +45,12 @@ class QrBatchExportService {
       final filename =
           '${duplicateCount == 1 ? baseName : '$baseName-$duplicateCount'}.png';
       final image = service.encode(content);
-      final bytes = await pngExporter.export(image, dimension: resolution);
+      final style = styles?[i] ?? const QrVisualStyle();
+      final bytes = await pngExporter.export(
+        image,
+        dimension: resolution,
+        style: style,
+      );
       archive.addFile(ArchiveFile(filename, bytes.length, bytes));
     }
     return Uint8List.fromList(ZipEncoder().encode(archive));
@@ -52,13 +60,14 @@ class QrBatchExportService {
     List<String> contents,
     QrCreationService service, {
     String size = 'Médio',
+    List<QrVisualStyle>? styles,
   }) async {
-    final bytes = await buildZip(contents, service, size: size);
-    await FileSaver.instance.saveFile(
+    final bytes = await buildZip(contents, service, size: size, styles: styles);
+    await saveUserFile(
       name: 'qr-ops-codigos',
       bytes: bytes,
-      fileExtension: 'zip',
-      mimeType: MimeType.zip,
+      extension: 'zip',
+      mimeType: 'application/zip',
     );
   }
 
@@ -195,11 +204,11 @@ class QrBatchExportService {
       size: size,
       labelSheet: labelSheet,
     );
-    await FileSaver.instance.saveFile(
+    await saveUserFile(
       name: labelSheet ? 'qr-ops-folha-etiquetas' : 'qr-ops-relatorio',
       bytes: bytes,
-      fileExtension: 'pdf',
-      mimeType: MimeType.pdf,
+      extension: 'pdf',
+      mimeType: 'application/pdf',
     );
   }
 

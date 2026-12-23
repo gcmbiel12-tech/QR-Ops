@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/qr_sync_service.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
+import 'qr_backup_section.dart';
 
 class QrStorageSummaryCard extends StatefulWidget {
   const QrStorageSummaryCard({
@@ -142,7 +143,9 @@ class _QrStorageSummaryCardState extends State<QrStorageSummaryCard> {
             FutureBuilder<_StorageSummary>(
               future: _summary,
               builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
+                // Old numbers stay while reloading, so the page does not jump.
+                if (snapshot.connectionState != ConnectionState.done &&
+                    !snapshot.hasData) {
                   return const Padding(
                     padding: EdgeInsets.all(12),
                     child: Center(
@@ -215,6 +218,11 @@ class _QrStorageSummaryCardState extends State<QrStorageSummaryCard> {
                   ],
                 );
               },
+            ),
+            const Divider(height: 28),
+            QrBackupSection(
+              repository: widget.repository,
+              onImported: () => setState(() => _summary = _load()),
             ),
           ],
         ),

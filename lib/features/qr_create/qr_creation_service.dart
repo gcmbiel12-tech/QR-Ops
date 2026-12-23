@@ -77,7 +77,8 @@ class QrCreationService {
       case QrContentType.url:
       case QrContentType.image:
       case QrContentType.pdf:
-        final uri = Uri.tryParse(value);
+        final address = _withWebScheme(value);
+        final uri = Uri.tryParse(address);
         if (uri == null) {
           throw const QrContentException(QrContentProblem.malformedUrl);
         }
@@ -85,15 +86,13 @@ class QrCreationService {
             !const {'http', 'https'}.contains(uri.scheme.toLowerCase())) {
           throw const QrContentException(QrContentProblem.urlSchemeRequired);
         }
-        if (value != draft.value ||
-            RegExp(r'\s').hasMatch(value) ||
-            RegExp(r'%(?![0-9A-Fa-f]{2})').hasMatch(value) ||
+        if (RegExp(r'\s').hasMatch(address) ||
+            RegExp(r'%(?![0-9A-Fa-f]{2})').hasMatch(address) ||
             uri.host.isEmpty ||
             uri.userInfo.isNotEmpty) {
           throw const QrContentException(QrContentProblem.malformedUrl);
         }
-        // Validate the address, but encode exactly what the user entered.
-        content = draft.value;
+        content = address;
         break;
       case QrContentType.phone:
         final phone = _phone(value);
@@ -189,6 +188,7 @@ class QrCreationService {
     String contentType = 'text',
     String name = '',
     String description = '',
+    String visualStyle = '',
   }) async {
     encode(content);
     return _repository.insert(
@@ -197,9 +197,16 @@ class QrCreationService {
         contentType: contentType,
         name: name.trim(),
         description: description.trim(),
+        visualStyle: visualStyle,
       ),
     );
   }
+
+  /// Completes addresses typed as a plain domain, such as exemplo.com.br/loja.
+  static String _withWebScheme(String value) =>
+      RegExp(r'^[^\s/:?#@]+\.[^\s/:?#@.]{2,}([:/?#]\S*)?$').hasMatch(value)
+      ? 'https://$value'
+      : value;
 
   static String? _phone(String value) {
     final compact = value.replaceAll(RegExp(r'[\s().-]'), '');

@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -8,6 +5,8 @@ import 'package:share_plus/share_plus.dart';
 import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
+import '../shared/csv.dart';
+import '../shared/save_user_file.dart';
 
 class QrHistoryPage extends StatefulWidget {
   const QrHistoryPage({
@@ -35,7 +34,7 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.isActive) _records = widget.repository.listLatest();
+    if (widget.isActive) _records = _load();
   }
 
   @override
@@ -43,15 +42,20 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
     super.didUpdateWidget(oldWidget);
     if (!widget.isActive) return;
     if (!oldWidget.isActive || oldWidget.refreshToken != widget.refreshToken) {
-      _records = widget.repository.listLatest();
+      _records = _load();
       _error = null;
     }
   }
 
+  Future<List<QrRecord>> _load() => widget.repository.listLatest(
+    limit: 10000,
+    operation: QrRecordOperation.read,
+  );
+
   void _reload() {
     setState(() {
       _error = null;
-      _records = widget.repository.listLatest();
+      _records = _load();
     });
   }
 
@@ -174,19 +178,10 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
     await _copyContent(selected.map((record) => record.content).join('\n'));
   }
 
-  String _csvCell(String value) {
-    // Prevent spreadsheet formula execution from untrusted QR contents.
-    final safeValue = RegExp(r'^\s*[=+\-@]').hasMatch(value)
-        ? "'$value"
-        : value;
-    return '"${safeValue.replaceAll('"', '""')}"';
-  }
-
   Future<void> _downloadSelected(List<QrRecord> records) async {
     final selected = _selectedRecords(records);
     if (selected.isEmpty) return;
-    final rows = <String>[
-      ['numero', 'tipo', 'nome', 'descricao', 'conteudo', 'data'].join(';'),
+    final rows = [
       for (var index = 0; index < selected.length; index++)
         [
           '${index + 1}',
@@ -195,14 +190,21 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
           selected[index].description,
           selected[index].content,
           selected[index].createdAt.toIso8601String(),
-        ].map(_csvCell).join(';'),
+        ],
     ];
     try {
-      await FileSaver.instance.saveFile(
+      await saveUserFile(
         name: 'qr-ops-historico-selecionado',
-        bytes: Uint8List.fromList(utf8.encode('\uFEFF${rows.join('\r\n')}')),
-        fileExtension: 'csv',
-        mimeType: MimeType.csv,
+        bytes: encodeCsv(const [
+          'numero',
+          'tipo',
+          'nome',
+          'descricao',
+          'conteudo',
+          'data',
+        ], rows),
+        extension: 'csv',
+        mimeType: 'text/csv',
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context)

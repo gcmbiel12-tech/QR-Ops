@@ -69,7 +69,7 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
       selectedIcon: Icons.qr_code_scanner_rounded,
     ),
     _Area(
-      label: 'Scanear',
+      label: 'Escanear',
       icon: Icons.document_scanner_outlined,
       selectedIcon: Icons.document_scanner,
     ),
@@ -82,6 +82,7 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
 
   int _selectedIndex = 0;
   int _historyRefreshToken = 0;
+  QrStyleRequest? _styleRequest;
   final Set<int> _visitedAreas = {0};
   late final QrCreationService _creationService;
   QrOpsPlanCapabilities _capabilities = QrOpsPlans.free;
@@ -232,6 +233,8 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
         ),
       ),
     );
+    // A backup may have been restored there.
+    _refreshRecords();
   }
 
   @override
@@ -262,11 +265,16 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
                       HomePage(
                         onNavigate: _selectArea,
                         onAccountTap: _openAccount,
+                        onStyleSelected: (model) {
+                          _styleRequest = QrStyleRequest(model);
+                          _selectArea(1);
+                        },
                       )
                     else
                       const SizedBox.shrink(),
                     if (_visitedAreas.contains(1))
                       QrCreatePage(
+                        styleRequest: _styleRequest,
                         service: _creationService,
                         capabilities: _capabilities,
                         onRecordCreated: () =>

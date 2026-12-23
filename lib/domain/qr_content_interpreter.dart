@@ -123,8 +123,15 @@ class QrContentInterpreter {
   }
 
   bool _looksLikePhone(String value) {
-    if (!RegExp(r'^[+0-9().\-\s]{7,}$').hasMatch(value)) return false;
-    return value.replaceAll(RegExp(r'\D'), '').length >= 7;
+    // Bare digits are usually product codes, documents or dates, so only an
+    // international prefix, a separated area code or 0800 marks a phone.
+    if (RegExp(r'^\+[0-9().\-\s]+$').hasMatch(value)) {
+      final digits = value.replaceAll(RegExp(r'\D'), '').length;
+      return digits >= 7 && digits <= 15;
+    }
+    return RegExp(
+      r'^(?:(?:\(\d{2}\)\s?|\d{2}\s)9?\d{4}[-\s]?\d{4}|0800[-\s]?\d{3}[-\s]?\d{4})$',
+    ).hasMatch(value);
   }
 
   bool _looksLikeEmail(String value) =>

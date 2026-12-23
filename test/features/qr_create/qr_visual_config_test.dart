@@ -12,7 +12,7 @@ void main() {
   test(
     'visual library has distinct models grouped in all requested categories',
     () {
-      expect(QrVisualLibrary.models.length, 9);
+      expect(QrVisualLibrary.models.length, 22);
       expect(
         QrVisualLibrary.models.map((model) => model.id).toSet().length,
         QrVisualLibrary.models.length,
@@ -101,10 +101,12 @@ void main() {
         final png = await exporter.export(
           matrix,
           dimension: 256,
-          frame: frame,
-          callToAction: frame.hasCallToAction ? 'Texto editado' : null,
-          foreground: const ui.Color(0xFF12345A),
-          background: const ui.Color(0xFFFFFFFF),
+          style: QrVisualStyle(
+            frame: frame,
+            callToAction: frame.hasCallToAction ? 'Texto editado' : '',
+            foreground: const ui.Color(0xFF12345A),
+            background: const ui.Color(0xFFFFFFFF),
+          ),
         );
         expect(png.take(8).toList(), [137, 80, 78, 71, 13, 10, 26, 10]);
         expect(

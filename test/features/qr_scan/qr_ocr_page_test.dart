@@ -98,6 +98,8 @@ class _MemoryRepository extends Fake implements QrRecordRepository {
   }
 
   @override
-  Future<List<QrRecord>> listLatest({int limit = 100}) async =>
-      records.take(limit).toList();
+  Future<List<QrRecord>> listLatest({
+    int limit = 100,
+    QrRecordOperation? operation,
+  }) async => records.take(limit).toList();
 }

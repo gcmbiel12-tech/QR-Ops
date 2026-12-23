@@ -1,6 +1,3 @@
-import 'dart:convert';
-
-import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,20 +5,37 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
+import '../shared/csv.dart';
+import 'barcode_format_label.dart';
 import 'qr_image_decoder.dart';
 import 'qr_scanner_zoom_control.dart';
+import '../shared/save_user_file.dart';
+
+/// A code captured in the current batch. [format] is its readable type.
+class QrBatchScanItem {
+  QrBatchScanItem(this.value, {this.format = 'QR Code'});
+
+  final String value;
+  final String format;
+
+  /// Whether it is already in the history, so saving again skips it.
+  bool saved = false;
+}
 
 class QrBatchScanPage extends StatefulWidget {
   const QrBatchScanPage({
     super.key,
     required this.repository,
     required this.onRecordsSaved,
+    @visibleForTesting this.initialItems = const [],
   });
 
   final QrRecordRepository repository;
   final VoidCallback onRecordsSaved;
+  final List<QrBatchScanItem> initialItems;
 
   @override
   State<QrBatchScanPage> createState() => _QrBatchScanPageState();
@@ -29,8 +43,8 @@ class QrBatchScanPage extends StatefulWidget {
 
 class _QrBatchScanPageState extends State<QrBatchScanPage> {
   late final MobileScannerController _controller;
-  final List<String> _items = [];
-  final Set<String> _seen = {};
+  late final List<QrBatchScanItem> _items = [...widget.initialItems];
+  late final Set<String> _seen = {for (final item in _items) item.value};
   bool _running = false;
   bool _finished = false;
   bool _allowDuplicates = false;
@@ -41,7 +55,9 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
-  String? _pendingValue;
+  QrBatchScanItem? _pending;
+
+  int get _unsavedCount => _items.where((item) => !item.saved).length;
 
   @override
   void initState() {
@@ -67,7 +83,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
         setState(() {
           _running = true;
           _message = 'Leitura ativa. Posicione um código diante da câmera.';
-          _pendingValue = null;
+          _pending = null;
         });
       }
     } on Object {
@@ -85,7 +101,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
     if (mounted) {
       setState(() {
         _running = false;
-        _pendingValue = null;
+        _pending = null;
         _message = 'Leitura pausada. Pressione Retomar para continuar.';
       });
     }
@@ -128,24 +144,24 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
   }
 
   void _capturePending() {
-    final value = _pendingValue;
-    if (!_running || _finished || value == null) return;
-    _addCapturedValue(value, source: 'câmera');
+    final item = _pending;
+    if (!_running || _finished || item == null) return;
+    _addCaptured(item, source: 'câmera');
   }
 
-  void _addCapturedValue(String value, {required String source}) {
-    if (!_allowDuplicates && !_seen.add(value)) {
+  void _addCaptured(QrBatchScanItem item, {required String source}) {
+    if (!_allowDuplicates && !_seen.add(item.value)) {
       setState(() {
-        _pendingValue = null;
+        _pending = null;
         _message = 'Código duplicado ignorado.';
       });
       return;
     }
 
-    _seen.add(value);
+    _seen.add(item.value);
     setState(() {
-      _items.add(value);
-      _pendingValue = null;
+      _items.add(item);
+      _pending = null;
       _message = source == 'imagem' ? 'Código da imagem adicionado ao lote.' : 'Código capturado. Posicione o próximo QR Code na mira e pressione Capturar.';
     });
   }
@@ -174,12 +190,14 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
       }
 
       String value;
+      var format = 'QR Code';
       if (!kIsWeb && image.path.isNotEmpty) {
         final capture = await _controller.analyzeImage(image.path);
         final barcode = capture?.barcodes
             .where((item) => item.rawValue?.trim().isNotEmpty ?? false)
             .firstOrNull;
         value = barcode?.rawValue?.trim() ?? '';
+        if (barcode != null) format = barcodeFormatLabel(barcode.format);
       } else {
         value = decodeQrFromImageBytes(bytes);
       }
@@ -192,7 +210,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
         return;
       }
 
-      _addCapturedValue(value, source: 'imagem');
+      _addCaptured(QrBatchScanItem(value, format: format), source: 'imagem');
     } on Object {
       if (mounted) {
         setState(
@@ -241,15 +259,18 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
             ? candidates.first
             : null);
     final value = selected?.rawValue?.trim();
-    if (value == null || value.isEmpty) {
-      if (mounted && _pendingValue != null) {
-        setState(() => _pendingValue = null);
+    if (selected == null || value == null || value.isEmpty) {
+      if (mounted && _pending != null) {
+        setState(() => _pending = null);
       }
       return;
     }
-    if (_pendingValue != value && mounted) {
+    if (_pending?.value != value && mounted) {
       setState(() {
-        _pendingValue = value;
+        _pending = QrBatchScanItem(
+          value,
+          format: barcodeFormatLabel(selected.format),
+        );
         _message = 'QR Code enquadrado. Confira a mira e pressione Capturar.';
       });
     }
@@ -260,7 +281,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
       _items.removeAt(index);
       _seen
         ..clear()
-        ..addAll(_items);
+        ..addAll(_items.map((item) => item.value));
     });
   }
 
@@ -294,13 +315,14 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
   }
 
   Future<void> _saveHistory() async {
-    if (_saving || _items.isEmpty) return;
+    final unsaved = _items.where((item) => !item.saved).toList();
+    if (_saving || unsaved.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Salvar leituras no histórico?'),
         content: Text(
-          '${_items.length} resultados serão adicionados ao histórico local. A retenção existente do histórico será mantida.',
+          '${unsaved.length} resultados serão adicionados ao histórico local. A retenção existente do histórico será mantida.',
         ),
         actions: [
           TextButton(
@@ -319,11 +341,19 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
     var saved = 0;
     var failed = 0;
     try {
-      for (final item in _items) {
+      for (final item in unsaved) {
         try {
           await widget.repository.insert(
-            QrRecord.read(content: item, symbology: 'qr'),
+            QrRecord.read(
+              content: item.value,
+              symbology: symbologyFromLabel(item.format),
+              contentType: const QrContentInterpreter()
+                  .interpret(item.value)
+                  .kind
+                  .name,
+            ),
           );
+          item.saved = true;
           saved++;
         } on Object {
           failed++;
@@ -333,7 +363,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
       if (mounted) {
         setState(
           () => _message =
-              '$saved de ${_items.length} leituras salvas.${failed == 0 ? '' : ' Falhas: $failed.'}',
+              '$saved de ${unsaved.length} leituras salvas.${failed == 0 ? '' : ' Falhas: $failed.'}',
         );
       }
     } finally {
@@ -348,20 +378,19 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
 
   Future<void> _download() async {
     if (_items.isEmpty) return;
-    final text = _items
-        .asMap()
-        .entries
-        .map(
-          (entry) =>
-              '${entry.key + 1};${entry.value.replaceAll(';', ',').replaceAll('\n', ' ')}',
-        )
-        .join('\n');
+
     try {
-      await FileSaver.instance.saveFile(
+      await saveUserFile(
         name: 'qr-ops-leituras-lote',
-        bytes: Uint8List.fromList(utf8.encode('numero;conteudo\n$text')),
-        fileExtension: 'csv',
-        mimeType: MimeType.csv,
+        bytes: encodeCsv(
+          const ['numero', 'formato', 'conteudo'],
+          [
+            for (final (index, item) in _items.indexed)
+              ['${index + 1}', item.format, item.value],
+          ],
+        ),
+        extension: 'csv',
+        mimeType: 'text/csv',
       );
       if (mounted) {
         setState(() => _message = 'Arquivo CSV preparado para salvar.');
@@ -381,7 +410,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
           text: _items
               .asMap()
               .entries
-              .map((entry) => '${entry.key + 1}. ${entry.value}')
+              .map((entry) => '${entry.key + 1}. ${entry.value.value}')
               .join('\n'),
           subject: 'Leituras em massa — QR Ops',
         ),
@@ -440,7 +469,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                                   IgnorePointer(
                                     child: CustomPaint(
                                       painter: _BatchScanReticlePainter(
-                                        isDetected: _pendingValue != null,
+                                        isDetected: _pending != null,
                                       ),
                                     ),
                                   ),
@@ -454,7 +483,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                                         onChanged: _setZoomScale,
                                       ),
                                     ),
-                                  if (_pendingValue != null)
+                                  if (_pending != null)
                                     const Positioned(
                                       top: 12,
                                       left: 12,
@@ -505,7 +534,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                   const SizedBox(height: 10),
                   FilledButton.icon(
                     key: const ValueKey('qr-batch-scan-capture'),
-                    onPressed: _pendingValue == null ? null : _capturePending,
+                    onPressed: _pending == null ? null : _capturePending,
                     icon: const Icon(Icons.camera_alt_outlined),
                     label: const Text('Capturar QR Code'),
                   ),
@@ -587,7 +616,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                       child: ListTile(
                         leading: CircleAvatar(child: Text('${index + 1}')),
                         title: Text(
-                          _items[index],
+                          _items[index].value,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -595,7 +624,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                           context: context,
                           builder: (context) => AlertDialog(
                             title: Text('Resultado ${index + 1}'),
-                            content: SelectableText(_items[index]),
+                            content: SelectableText(_items[index].value),
                             actions: [
                               TextButton(
                                 onPressed: () => Navigator.pop(context),
@@ -604,7 +633,7 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                               TextButton(
                                 onPressed: () {
                                   Navigator.pop(context);
-                                  _copy(_items[index]);
+                                  _copy(_items[index].value);
                                 },
                                 child: const Text('Copiar'),
                               ),
@@ -627,14 +656,21 @@ class _QrBatchScanPageState extends State<QrBatchScanPage> {
                     children: [
                       FilledButton.icon(
                         key: const ValueKey('qr-batch-scan-save'),
-                        onPressed: _saving ? null : _saveHistory,
+                        onPressed: _saving || _unsavedCount == 0
+                            ? null
+                            : _saveHistory,
                         icon: const Icon(Icons.save_outlined),
                         label: Text(
-                          _saving ? 'Salvando…' : 'Salvar no histórico',
+                          _saving
+                              ? 'Salvando…'
+                              : _unsavedCount == 0
+                              ? 'Salvo no histórico'
+                              : 'Salvar no histórico',
                         ),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () => _copy(_items.join('\n')),
+                        onPressed: () =>
+                            _copy(_items.map((item) => item.value).join('\n')),
                         icon: const Icon(Icons.copy),
                         label: const Text('Copiar todos'),
                       ),
