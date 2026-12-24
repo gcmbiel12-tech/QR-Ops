@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
+import '../shared/empty_state.dart';
 import '../shared/text_controllers_scope.dart';
 import '../shared/save_user_file.dart';
 
@@ -321,8 +322,11 @@ class _QrOcrLibraryPageState extends State<QrOcrLibraryPage> {
                         )
                         .toList();
                     if (records.isEmpty) {
-                      return const Center(
-                        child: Text('Os textos OCR salvos aparecerão aqui.'),
+                      return EmptyState(
+                        icon: Icons.document_scanner_outlined,
+                        text: all.isEmpty
+                            ? 'Os textos OCR salvos aparecerão aqui.'
+                            : 'Nenhum texto corresponde à busca.',
                       );
                     }
                     final selectedCount = records

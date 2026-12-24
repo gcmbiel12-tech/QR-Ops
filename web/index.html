@@ -29,10 +29,46 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
+  <meta name="theme-color" content="#00785A">
+
   <title>QR Ops</title>
+  <style>
+    body { background: #F5F9F6; margin: 0; }
+    #opening {
+      position: fixed; inset: 0; display: grid; place-content: center;
+      background: #F5F9F6; transition: opacity .3s; pointer-events: none;
+    }
+    #opening svg { width: 96px; animation: breathe 1.4s ease-in-out infinite; }
+    #opening.done { opacity: 0; }
+    @keyframes breathe { 50% { transform: scale(.92); opacity: .75; } }
+    @media (prefers-reduced-motion: reduce) { #opening svg { animation: none; } }
+  </style>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <!-- Shown until the app draws its first screen. -->
+  <div id="opening" role="img" aria-label="Abrindo o QR Ops">
+    <svg viewBox="0 0 100 100">
+      <defs>
+        <linearGradient id="green" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#004D3D"/>
+          <stop offset=".5" stop-color="#00785A"/>
+          <stop offset="1" stop-color="#009B72"/>
+        </linearGradient>
+      </defs>
+      <rect width="100" height="100" rx="26" fill="url(#green)"/>
+      <rect x="24.75" y="24.75" width="42.5" height="42.5" rx="12.5" fill="none" stroke="#fff" stroke-width="9.5"/>
+      <rect x="38.5" y="38.5" width="15" height="15" rx="5" fill="#FFC93C"/>
+      <rect x="68.5" y="68.5" width="12.5" height="12.5" rx="4.2" fill="#fff"/>
+    </svg>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', () => {
+      const opening = document.getElementById('opening');
+      opening.classList.add('done');
+      setTimeout(() => opening.remove(), 300);
+    }, { once: true });
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../qr_create/qr_style_editor.dart';
 import '../qr_create/qr_visual_config.dart';
+import '../shared/brand.dart';
+import '../shared/content_type_look.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({
@@ -46,6 +48,8 @@ class HomePage extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
+                    const QrOpsMark(size: 42),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         'QR Ops',
@@ -85,11 +89,7 @@ class HomePage extends StatelessWidget {
                 Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(24),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF00564C), Color(0xFF0B7A6C)],
-                    ),
+                    gradient: Brand.gradient,
                   ),
                   padding: const EdgeInsets.all(20),
                   child: Row(
@@ -116,8 +116,8 @@ class HomePage extends StatelessWidget {
                             FilledButton.icon(
                               key: const ValueKey('home-start-creating'),
                               style: FilledButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: const Color(0xFF00564C),
+                                backgroundColor: Brand.sun,
+                                foregroundColor: Brand.deepGreen,
                               ),
                               onPressed: () => onNavigate(1),
                               icon: const Icon(Icons.add_rounded),
@@ -181,18 +181,21 @@ class HomePage extends StatelessWidget {
                 const SizedBox(height: 12),
                 _AreaShortcut(
                   icon: Icons.qr_code_scanner_rounded,
+                  color: const Color(0xFF1769C9),
                   title: 'Ler um código',
                   description: 'QR Codes e códigos de barras',
                   onTap: () => onNavigate(2),
                 ),
                 _AreaShortcut(
                   icon: Icons.document_scanner_outlined,
+                  color: const Color(0xFFC2500F),
                   title: 'Escanear texto',
                   description: 'Texto em imagens e PDFs',
                   onTap: () => onNavigate(3),
                 ),
                 _AreaShortcut(
                   icon: Icons.folder_rounded,
+                  color: const Color(0xFFB82C78),
                   title: 'Organizar códigos',
                   description: 'Biblioteca e histórico',
                   onTap: () => onNavigate(4),
@@ -305,19 +308,20 @@ class _InstallAppSuggestionState extends State<_InstallAppSuggestion> {
 class _AreaShortcut extends StatelessWidget {
   const _AreaShortcut({
     required this.icon,
+    required this.color,
     required this.title,
     required this.description,
     required this.onTap,
   });
 
   final IconData icon;
+  final Color color;
   final String title;
   final String description;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
@@ -328,15 +332,7 @@ class _AreaShortcut extends StatelessWidget {
             horizontal: 14,
             vertical: 4,
           ),
-          leading: Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: colors.primaryContainer,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Icon(icon, size: 22, color: colors.onPrimaryContainer),
-          ),
+          leading: ContentTypeBadge(look: ContentTypeLook(title, icon, color)),
           title: Text(title),
           subtitle: Text(description),
           trailing: const Icon(Icons.chevron_right_rounded),

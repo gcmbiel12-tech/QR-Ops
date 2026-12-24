@@ -40,13 +40,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // O QR não deve aparecer antes de clicar em Criar QR.
-    expect(find.byKey(const ValueKey('qr-preview')), findsNothing);
-
-    await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
-    await tester.pumpAndSettle();
-
+    // A prévia aparece enquanto a pessoa digita; nada é salvo sozinho.
+    expect(repository.records, isEmpty);
     expect(find.byKey(const ValueKey('qr-preview')), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const ValueKey('qr-save-button')));
@@ -98,8 +93,10 @@ void main() {
       find.byKey(const ValueKey('qr-content-field-url')),
       'exemplo',
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
+    await tester.pumpAndSettle();
+    // Unfinished content is not an error until the user tries to save it.
+    expect(find.byKey(const ValueKey('qr-validation-message')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('qr-save-button')));
     await tester.pumpAndSettle();
 
     expect(
@@ -107,7 +104,6 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('qr-preview')), findsNothing);
-    expect(find.byKey(const ValueKey('qr-save-button')), findsNothing);
     expect(repository.records, isEmpty);
     expect(
       tester
@@ -121,8 +117,6 @@ void main() {
       find.byKey(const ValueKey('qr-content-field-url')),
       'https://example.com/%zz',
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
     await tester.pumpAndSettle();
 
     expect(
@@ -134,7 +128,6 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const ValueKey('qr-preview')), findsNothing);
-    expect(find.byKey(const ValueKey('qr-save-button')), findsNothing);
     expect(repository.records, isEmpty);
     expect(
       tester
@@ -180,8 +173,6 @@ void main() {
       find.byKey(const ValueKey('qr-content-field')),
       'Baixar sem salvar',
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('qr-preview')), findsOneWidget);
@@ -249,8 +240,6 @@ void main() {
       find.byKey(const ValueKey('qr-content-field')),
       'Conteúdo válido',
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(
       find.byKey(const ValueKey('qr-download-png-button')),
@@ -292,12 +281,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // A criação deve ser explícita.
-    expect(find.byKey(const ValueKey('qr-preview')), findsNothing);
-
-    await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
-    await tester.pumpAndSettle();
+    // A prévia acompanha a digitação, mas salvar continua explícito.
+    expect(repository.records, isEmpty);
 
     expect(find.byKey(const ValueKey('qr-preview')), findsOneWidget);
 
@@ -340,8 +325,6 @@ void main() {
       find.byKey(const ValueKey('qr-content-field')),
       'Conteúdo que deve ser preservado',
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('qr-preview')), findsOneWidget);

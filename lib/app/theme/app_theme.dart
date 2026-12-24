@@ -1,14 +1,43 @@
 import 'package:flutter/material.dart';
 
+import '../../features/shared/brand.dart';
+
 abstract final class AppTheme {
   static ThemeData light() => _build(Brightness.light);
 
   static ThemeData dark() => _build(Brightness.dark);
 
   static ThemeData _build(Brightness brightness) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF006B5F),
+    final light = brightness == Brightness.light;
+    final seeded = ColorScheme.fromSeed(
+      seedColor: Brand.green,
       brightness: brightness,
+    );
+    final colorScheme = light
+        ? seeded.copyWith(
+            primary: Brand.green,
+            primaryContainer: const Color(0xFFC9F2E1),
+            onPrimaryContainer: Brand.deepGreen,
+            secondaryContainer: const Color(0xFFFFEBB0),
+            onSecondaryContainer: const Color(0xFF3F2E00),
+          )
+        : seeded;
+    final base = ThemeData(brightness: brightness, fontFamily: 'Rubik');
+    TextStyle? strong(TextStyle? style) =>
+        style?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -.3);
+    TextStyle? plain(TextStyle? style) => style?.copyWith(letterSpacing: 0);
+    final text = base.textTheme;
+    final textTheme = text.copyWith(
+      headlineMedium: strong(text.headlineMedium),
+      headlineSmall: strong(text.headlineSmall),
+      titleLarge: strong(text.titleLarge),
+      titleMedium: plain(text.titleMedium),
+      titleSmall: plain(text.titleSmall),
+      bodyLarge: plain(text.bodyLarge),
+      bodyMedium: plain(text.bodyMedium),
+      bodySmall: plain(text.bodySmall),
+      labelLarge: plain(text.labelLarge),
+      labelMedium: plain(text.labelMedium),
     );
 
     final inputBorder = OutlineInputBorder(
@@ -23,9 +52,11 @@ abstract final class AppTheme {
 
     return ThemeData(
       useMaterial3: true,
+      fontFamily: 'Rubik',
+      textTheme: textTheme,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: brightness == Brightness.light
-          ? const Color(0xFFF6F8F7)
+          ? const Color(0xFFF5F9F6)
           : null,
       appBarTheme: const AppBarTheme(
         centerTitle: false,
@@ -55,6 +86,17 @@ abstract final class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(style: buttonStyle),
       outlinedButtonTheme: OutlinedButtonThemeData(style: buttonStyle),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: light ? Colors.white : null,
+        elevation: light ? 8 : null,
+        shadowColor: Colors.black45,
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: light ? Colors.white : null,
+      ),
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
       dialogTheme: DialogThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),

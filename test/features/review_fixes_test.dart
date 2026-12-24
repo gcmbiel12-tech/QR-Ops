@@ -393,7 +393,6 @@ void main() {
         initialStyle: _style,
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
     await tester.pumpAndSettle();
     expect(find.text('https://exemplo.com'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('qr-save-button')));
@@ -422,7 +421,6 @@ void main() {
       find.widgetWithText(TextField, 'Endereço do site'),
       'exemplo.com',
     );
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
     await tester.pumpAndSettle();
 
     // The suggested phrase follows the style until the user writes one.
@@ -458,5 +456,102 @@ void main() {
       QrVisualLibrary.model('home-wifi').style
           .copyWith(callToAction: 'Café da Ana'),
     );
+  });
+
+  testWidgets('the preview follows the typing and errors wait for the user', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      QrCreatePage(
+        service: QrCreationService(repository),
+        onRecordCreated: () {},
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('qr-type-text')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('qr-content-field'));
+    final preview = find.byType(QrCodePreview);
+    final error = find.byKey(const ValueKey('qr-validation-message'));
+    expect(find.text('Exemplo'), findsOneWidget);
+    expect(preview, findsNothing);
+
+    await tester.enterText(field, 'a');
+    await tester.pump();
+    final first = tester.widget<QrCodePreview>(preview).image;
+    await tester.enterText(field, 'ab');
+    await tester.pump();
+    expect(tester.widget<QrCodePreview>(preview).image, isNot(same(first)));
+
+    await tester.enterText(field, '');
+    await tester.pump();
+    expect(preview, findsNothing);
+    expect(error, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('qr-save-button')));
+    await tester.pumpAndSettle();
+    expect(error, findsOneWidget);
+    expect(await records(tester), isEmpty);
+
+    await tester.enterText(field, 'x' * 5000);
+    await tester.pump();
+    expect(
+      find.text('O conteúdo é longo demais para um QR Code.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('gallery selects with a long press and recreates a code', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => repository.insert(QrRecord.created(content: 'a', name: 'Loja')),
+    );
+    await show(tester, QrLibraryPage(repository: repository, refreshToken: 0));
+    await tester.longPress(find.text('Loja'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 selecionado de 1'), findsOneWidget);
+    await tester.tap(find.text('Loja'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 item'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Ações do QR Code'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recriar / editar conteúdo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recriar QR Code'), findsOneWidget);
+    expect(find.byType(QrCodePreview), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('typing goes on when the keyboard takes part of the screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 760);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QrCreatePage(
+            service: QrCreationService(repository),
+            onRecordCreated: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('qr-type-text')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('qr-content-field'));
+    await tester.showKeyboard(field);
+    final input = find.descendant(
+      of: field,
+      matching: find.byType(EditableText),
+    );
+    final before = tester.state(input);
+    tester.view.physicalSize = const Size(390, 400);
+    await tester.pumpAndSettle();
+    expect(tester.state(input), same(before));
+    expect(tester.widget<EditableText>(input).focusNode.hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
   });
 }

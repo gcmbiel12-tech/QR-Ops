@@ -67,7 +67,6 @@ class QrStyleCard extends StatelessWidget {
     required this.style,
     required this.label,
     required this.onTap,
-    this.image,
     this.selected = false,
     this.size = 104,
   });
@@ -75,7 +74,6 @@ class QrStyleCard extends StatelessWidget {
   final QrVisualStyle style;
   final String label;
   final VoidCallback onTap;
-  final QrImage? image;
   final bool selected;
   final double size;
 
@@ -104,7 +102,7 @@ class QrStyleCard extends StatelessWidget {
                     width: 2,
                   ),
                 ),
-                child: QrStyleThumbnail(style: style, image: image, size: size),
+                child: QrStyleThumbnail(style: style, size: size),
               ),
               const SizedBox(height: 6),
               Text(
@@ -125,17 +123,15 @@ class QrStyleCard extends StatelessWidget {
   }
 }
 
-/// Ready-made styles drawn with the user's own code.
+/// Ready-made styles. They show a sample, so typing does not redraw them all.
 class QrModelPicker extends StatefulWidget {
   const QrModelPicker({
     super.key,
-    required this.image,
     required this.style,
     required this.capabilities,
     required this.onSelected,
   });
 
-  final QrImage image;
   final QrVisualStyle style;
   final QrOpsPlanCapabilities capabilities;
   final ValueChanged<QrVisualModel> onSelected;
@@ -194,7 +190,6 @@ class _QrModelPickerState extends State<QrModelPicker> {
                     child: QrStyleCard(
                       key: ValueKey('qr-model-${model.id}'),
                       style: model.style,
-                      image: widget.image,
                       label: model.name,
                       selected: _isSelected(model),
                       onTap: () => widget.onSelected(model),

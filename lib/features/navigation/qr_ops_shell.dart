@@ -51,7 +51,8 @@ class QrOpsShell extends StatefulWidget {
   State<QrOpsShell> createState() => _QrOpsShellState();
 }
 
-class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
+class _QrOpsShellState extends State<QrOpsShell>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   static const _areas = [
     _Area(
       label: 'Início',
@@ -81,6 +82,17 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
   ];
 
   int _selectedIndex = 0;
+
+  /// Brings each area in softly when the user changes to it.
+  late final _entrance = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+    value: 1,
+  );
+  late final _entranceCurve = CurvedAnimation(
+    parent: _entrance,
+    curve: Curves.easeOutCubic,
+  );
   int _historyRefreshToken = 0;
   QrStyleRequest? _styleRequest;
   final Set<int> _visitedAreas = {0};
@@ -203,6 +215,8 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _planLoadGeneration++;
+    _entranceCurve.dispose();
+    _entrance.dispose();
     _capabilitiesNotifier.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _planRefreshTimer?.cancel();
@@ -213,6 +227,9 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
   }
 
   void _selectArea(int index) {
+    if (index != _selectedIndex && !MediaQuery.disableAnimationsOf(context)) {
+      _entrance.forward(from: 0);
+    }
     setState(() {
       _selectedIndex = index;
       _visitedAreas.add(index);
@@ -258,58 +275,67 @@ class _QrOpsShellState extends State<QrOpsShell> with WidgetsBindingObserver {
                   ),
                 ),
               Expanded(
-                child: IndexedStack(
-                  index: _selectedIndex,
-                  children: [
-                    if (_visitedAreas.contains(0))
-                      HomePage(
-                        onNavigate: _selectArea,
-                        onAccountTap: _openAccount,
-                        onStyleSelected: (model) {
-                          _styleRequest = QrStyleRequest(model);
-                          _selectArea(1);
-                        },
-                      )
-                    else
-                      const SizedBox.shrink(),
-                    if (_visitedAreas.contains(1))
-                      QrCreatePage(
-                        styleRequest: _styleRequest,
-                        service: _creationService,
-                        capabilities: _capabilities,
-                        onRecordCreated: () =>
-                            setState(() => _historyRefreshToken++),
-                      )
-                    else
-                      const SizedBox.shrink(),
-                    if (_visitedAreas.contains(2))
-                      QrScanPage(
-                        isActive: _selectedIndex == 2,
-                        repository: widget.repository,
-                        onRecordRead: () =>
-                            setState(() => _historyRefreshToken++),
-                      )
-                    else
-                      const SizedBox.shrink(),
-                    if (_visitedAreas.contains(3))
-                      QrOcrPage(
-                        repository: widget.repository,
-                        onRecordSaved: () =>
-                            setState(() => _historyRefreshToken++),
-                      )
-                    else
-                      const SizedBox.shrink(),
-                    if (_visitedAreas.contains(4))
-                      QrOrganizePage(
-                        repository: widget.repository,
-                        refreshToken: _historyRefreshToken,
-                        isActive: _selectedIndex == 4,
-                        capabilities: _capabilities,
-                        notice: _buildSyncNotice(),
-                      )
-                    else
-                      const SizedBox.shrink(),
-                  ],
+                child: FadeTransition(
+                  opacity: _entranceCurve,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, .02),
+                      end: Offset.zero,
+                    ).animate(_entranceCurve),
+                    child: IndexedStack(
+                      index: _selectedIndex,
+                      children: [
+                        if (_visitedAreas.contains(0))
+                          HomePage(
+                            onNavigate: _selectArea,
+                            onAccountTap: _openAccount,
+                            onStyleSelected: (model) {
+                              _styleRequest = QrStyleRequest(model);
+                              _selectArea(1);
+                            },
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        if (_visitedAreas.contains(1))
+                          QrCreatePage(
+                            styleRequest: _styleRequest,
+                            service: _creationService,
+                            capabilities: _capabilities,
+                            onRecordCreated: () =>
+                                setState(() => _historyRefreshToken++),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        if (_visitedAreas.contains(2))
+                          QrScanPage(
+                            isActive: _selectedIndex == 2,
+                            repository: widget.repository,
+                            onRecordRead: () =>
+                                setState(() => _historyRefreshToken++),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        if (_visitedAreas.contains(3))
+                          QrOcrPage(
+                            repository: widget.repository,
+                            onRecordSaved: () =>
+                                setState(() => _historyRefreshToken++),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        if (_visitedAreas.contains(4))
+                          QrOrganizePage(
+                            repository: widget.repository,
+                            refreshToken: _historyRefreshToken,
+                            isActive: _selectedIndex == 4,
+                            capabilities: _capabilities,
+                            notice: _buildSyncNotice(),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],

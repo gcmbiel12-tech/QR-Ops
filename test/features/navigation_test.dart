@@ -115,12 +115,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('qr-preview')), findsNothing);
-
-    await tester.ensureVisible(find.byKey(const ValueKey('qr-create-button')));
-    await tester.tap(find.byKey(const ValueKey('qr-create-button')));
-    await tester.pumpAndSettle();
-
     expect(find.byKey(const ValueKey('qr-preview')), findsOneWidget);
 
     tester.binding.focusManager.primaryFocus?.unfocus();
@@ -149,7 +143,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('https://example.com/qr-ops'), findsOneWidget);
+    expect(find.text('example.com/qr-ops'), findsOneWidget);
     final saved = await tester.runAsync(repository.listLatest);
     expect(saved, hasLength(1));
   });

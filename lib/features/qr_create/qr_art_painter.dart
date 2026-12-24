@@ -248,7 +248,7 @@ void _paintLabel(Canvas canvas, Rect rect, QrVisualStyle style) {
       text: style.label,
       style: TextStyle(
         color: labelColor(style),
-        fontFamily: 'Roboto',
+        fontFamily: 'Rubik',
         fontSize: size,
         height: 1.1,
         fontWeight: FontWeight.w700,

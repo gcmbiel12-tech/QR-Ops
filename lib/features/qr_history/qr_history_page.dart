@@ -6,6 +6,7 @@ import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
 import '../shared/csv.dart';
+import '../shared/empty_state.dart';
 import '../shared/save_user_file.dart';
 
 class QrHistoryPage extends StatefulWidget {
@@ -455,10 +456,11 @@ class _QrHistoryPageState extends State<QrHistoryPage> {
                           })
                           .toList(growable: false);
                       if (records.isEmpty) {
-                        return const Center(
-                          child: Text(
-                            'As leituras realizadas aparecerão aqui.',
-                          ),
+                        return EmptyState(
+                          icon: Icons.qr_code_scanner_rounded,
+                          text: allRecords.isEmpty
+                              ? 'As leituras realizadas aparecerão aqui.'
+                              : 'Nenhuma leitura corresponde à busca.',
                         );
                       }
 

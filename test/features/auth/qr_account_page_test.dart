@@ -50,6 +50,10 @@ void main() {
     );
     await tester.pump();
 
+    await tester.scrollUntilVisible(
+      find.text('Armazenamento neste dispositivo'),
+      200,
+    );
     expect(find.text('Armazenamento neste dispositivo'), findsOneWidget);
     expect(find.text('QR Codes salvos'), findsOneWidget);
     expect(find.text('Leituras'), findsOneWidget);

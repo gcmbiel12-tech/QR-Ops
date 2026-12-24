@@ -384,6 +384,20 @@ class _QrAccountPageState extends State<QrAccountPage> {
     });
   }
 
+  Widget _buildThemeCard() => Card(
+    child: SwitchListTile(
+      secondary: const Icon(Icons.dark_mode_outlined),
+      title: const Text('Tema escuro'),
+      subtitle: const Text('Preferência salva neste dispositivo'),
+      value: widget.themeMode == ThemeMode.dark,
+      onChanged: widget.onThemeModeChanged == null
+          ? null
+          : (enabled) => widget.onThemeModeChanged!(
+              enabled ? ThemeMode.dark : ThemeMode.light,
+            ),
+    ),
+  );
+
   Widget _buildPlanSummaryCard() {
     final listenable = widget.capabilitiesListenable;
     if (listenable == null) {
@@ -403,20 +417,29 @@ class _QrAccountPageState extends State<QrAccountPage> {
       return Scaffold(
         appBar: AppBar(title: const Text('Conta QR Ops')),
         body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(24),
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 20),
-                child: Text(
-                  'Autenticação indisponível. Biblioteca e histórico seguem neste dispositivo.',
-                  textAlign: TextAlign.center,
-                ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: ListView(
+                padding: const EdgeInsets.all(24),
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 20),
+                    child: Text(
+                      'Autenticação indisponível. Biblioteca e histórico seguem neste dispositivo.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  _buildThemeCard(),
+                  const SizedBox(height: 16),
+                  _buildPlanSummaryCard(),
+                  if (widget.repository case final repository?) ...[
+                    const SizedBox(height: 16),
+                    QrStorageSummaryCard(repository: repository),
+                  ],
+                ],
               ),
-              _buildPlanSummaryCard(),
-              if (widget.repository case final repository?)
-                QrStorageSummaryCard(repository: repository),
-            ],
+            ),
           ),
         ),
       );
@@ -492,21 +515,7 @@ class _QrAccountPageState extends State<QrAccountPage> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      Card(
-                        child: SwitchListTile(
-                          secondary: const Icon(Icons.dark_mode_outlined),
-                          title: const Text('Tema escuro'),
-                          subtitle: const Text(
-                            'Preferência salva neste dispositivo',
-                          ),
-                          value: widget.themeMode == ThemeMode.dark,
-                          onChanged: widget.onThemeModeChanged == null
-                              ? null
-                              : (enabled) => widget.onThemeModeChanged!(
-                                  enabled ? ThemeMode.dark : ThemeMode.light,
-                                ),
-                        ),
-                      ),
+                      _buildThemeCard(),
                       const SizedBox(height: 16),
                       Card(
                         child: Padding(

@@ -1,14 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:qr/qr.dart' as qr;
 
 import '../../domain/qr_ops_plan.dart';
+import '../shared/content_type_look.dart';
+import '../shared/save_celebration.dart';
 import 'qr_batch_create_page.dart';
 import 'qr_code_download.dart';
 import 'qr_code_preview.dart';
@@ -77,17 +80,6 @@ class _QrCreatePageState extends State<QrCreatePage> {
     QrContentType.whatsapp,
   ];
 
-  static const _icons = <QrContentType, IconData>{
-    QrContentType.text: Icons.text_fields,
-    QrContentType.url: Icons.language,
-    QrContentType.image: Icons.image_outlined,
-    QrContentType.pdf: Icons.picture_as_pdf_outlined,
-    QrContentType.phone: Icons.phone,
-    QrContentType.email: Icons.email_outlined,
-    QrContentType.wifi: Icons.wifi,
-    QrContentType.whatsapp: Icons.chat,
-  };
-
   static const _hints = <QrContentType, String>{
     QrContentType.text: 'Recado, frase ou aviso',
     QrContentType.url: 'Abre uma página',
@@ -126,13 +118,17 @@ class _QrCreatePageState extends State<QrCreatePage> {
   static const _savedLogoKey = 'qr_ops_custom_logo_base64_v1';
   static const _savedVisualConfigKey = 'qr_ops_visual_config_v1';
 
+  /// The user's code, or null while the content is not valid yet.
   qr.QrImage? _preview;
+  String _encodedValue = '';
+  final _validationKey = GlobalKey();
   String? _validationMessage;
   String? _saveError;
   String? _downloadError;
 
   bool _typeSelected = false;
   bool _saving = false;
+  int _savedCount = 0;
   bool _downloading = false;
   bool _customizationOpen = false;
   bool _initialContentLoadedAsText = false;
@@ -178,6 +174,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
     } else {
       _loadSavedVisualConfig();
     }
+    _updatePreview();
     _loadSavedLogo();
   }
 
@@ -382,16 +379,45 @@ class _QrCreatePageState extends State<QrCreatePage> {
     QrContentProblem.tooLong => 'O conteúdo é longo demais para um QR Code.',
   };
 
-  void _invalidatePreview() {
-    if (_preview == null && _validationMessage == null) return;
-
-    setState(() {
-      _preview = null;
+  /// Follows what the user types. Unfinished content is not an error yet: the
+  /// message appears when they try to use the code, or when it no longer fits.
+  void _updatePreview() {
+    try {
+      final encoded = widget.service.compose(_draft);
+      _preview = widget.service.encode(encoded.value);
+      _encodedValue = encoded.value;
       _validationMessage = null;
-      _saveError = null;
-      _downloadError = null;
-      _customizationOpen = false;
-    });
+    } on QrContentException catch (error) {
+      _preview = null;
+      _validationMessage =
+          _validationMessage != null ||
+              error.problem == QrContentProblem.tooLong
+          ? _messageFor(error.problem)
+          : null;
+    }
+    _saveError = null;
+    _downloadError = null;
+  }
+
+  /// Explains what is missing when there is no code to save or download.
+  bool _requirePreview() {
+    if (_preview != null) return true;
+    try {
+      widget.service.encode(widget.service.compose(_draft).value);
+    } on QrContentException catch (error) {
+      setState(() => _validationMessage = _messageFor(error.problem));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final message = _validationKey.currentContext;
+        if (message != null) {
+          Scrollable.ensureVisible(
+            message,
+            alignment: .8,
+            duration: const Duration(milliseconds: 250),
+          );
+        }
+      });
+    }
+    return false;
   }
 
   void _changeType(QrContentType type) {
@@ -403,49 +429,17 @@ class _QrCreatePageState extends State<QrCreatePage> {
 
     final fields = _fieldsByType[type]!;
 
-    setState(() {
-      _type = type;
-      _preview = null;
-      _validationMessage = null;
-      _saveError = null;
-      _downloadError = null;
-      _customizationOpen = false;
-      _initialContentLoadedAsText = false;
-    });
-
     _valueController.text = fields[0];
     _secondaryController.text = fields[1];
     _tertiaryController.text = fields[2];
-  }
 
-  void _createQr() {
-    if (_saving) return;
-
-    try {
-      final encoded = widget.service.compose(_draft);
-      final image = widget.service.encode(encoded.value);
-      if (const {
-        QrContentType.url,
-        QrContentType.image,
-        QrContentType.pdf,
-      }.contains(encoded.type)) {
-        // Shows the address exactly as it was encoded.
-        _valueController.text = encoded.value;
-      }
-
-      setState(() {
-        _preview = image;
-        _validationMessage = null;
-        _saveError = null;
-        _downloadError = null;
-        _customizationOpen = false;
-      });
-    } on QrContentException catch (error) {
-      setState(() {
-        _preview = null;
-        _validationMessage = _messageFor(error.problem);
-      });
-    }
+    setState(() {
+      _type = type;
+      _customizationOpen = false;
+      _initialContentLoadedAsText = false;
+      _validationMessage = null;
+      _updatePreview();
+    });
   }
 
   void _applyModel(QrVisualModel model) {
@@ -640,8 +634,8 @@ class _QrCreatePageState extends State<QrCreatePage> {
   }
 
   Future<void> _downloadPng() async {
-    final preview = _preview;
-    if (_downloading || preview == null) return;
+    if (_downloading || !_requirePreview()) return;
+    final preview = _preview!;
 
     setState(() {
       _downloading = true;
@@ -675,8 +669,8 @@ class _QrCreatePageState extends State<QrCreatePage> {
   }
 
   Future<void> _downloadPdf() async {
-    final preview = _preview;
-    if (_downloading || preview == null) return;
+    if (_downloading || !_requirePreview()) return;
+    final preview = _preview!;
     setState(() {
       _downloading = true;
       _downloadError = null;
@@ -742,7 +736,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
   }
 
   Future<void> _save() async {
-    if (_saving || _preview == null) return;
+    if (_saving || !_requirePreview()) return;
 
     setState(() {
       _saving = true;
@@ -765,6 +759,8 @@ class _QrCreatePageState extends State<QrCreatePage> {
       if (!mounted) return;
 
       widget.onRecordCreated();
+      setState(() => _savedCount++);
+      unawaited(HapticFeedback.mediumImpact());
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('QR Code salvo na biblioteca local.')),
@@ -805,7 +801,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
         keyboardType: keyboardType,
         minLines: multiline ? 2 : 1,
         maxLines: multiline ? 4 : 1,
-        onChanged: (_) => _invalidatePreview(),
+        onChanged: (_) => setState(_updatePreview),
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
@@ -929,9 +925,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
 
             setState(() {
               _security = value;
-              _preview = null;
-              _validationMessage = null;
-              _saveError = null;
+              _updatePreview();
             });
           },
         ),
@@ -949,9 +943,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
         onChanged: (value) {
           setState(() {
             _hiddenNetwork = value ?? false;
-            _preview = null;
-            _validationMessage = null;
-            _saveError = null;
+            _updatePreview();
           });
         },
       ),
@@ -985,8 +977,11 @@ class _QrCreatePageState extends State<QrCreatePage> {
 
   Widget _typeCard(QrContentType type, TextTheme textTheme) {
     final colors = Theme.of(context).colorScheme;
+    final look = ContentTypeLook.of(type.name);
     return Card(
       clipBehavior: Clip.antiAlias,
+      color: look.tint(context),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: InkWell(
         key: ValueKey('qr-type-${type.name}'),
         onTap: () {
@@ -998,19 +993,7 @@ class _QrCreatePageState extends State<QrCreatePage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  _icons[type],
-                  color: colors.onPrimaryContainer,
-                  size: 22,
-                ),
-              ),
+              ContentTypeBadge(look: look),
               const SizedBox(height: 12),
               Text(
                 type.label,
@@ -1198,335 +1181,482 @@ class _QrCreatePageState extends State<QrCreatePage> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    if (!_typeSelected) {
-      return _buildTypeSelection(textTheme);
-    }
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOut,
+      child: KeyedSubtree(
+        key: ValueKey(_typeSelected),
+        child: _typeSelected
+            ? _buildEditor(textTheme)
+            : _buildTypeSelection(textTheme),
+      ),
+    );
+  }
 
+  Widget _buildEditor(TextTheme textTheme) {
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Criar QR Code', style: textTheme.headlineMedium),
-                const SizedBox(height: 20),
-                Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final height = constraints.maxHeight;
+          final width = constraints.maxWidth;
+          if (width >= 700) {
+            final size = math.min(height - 230, 340.0).clamp(120.0, 340.0);
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1040),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    SizedBox(
+                      width: width >= 900 ? 420 : 320,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 12, 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _header(textTheme),
+                            _previewPanel(
+                              math.min(size, width >= 900 ? 340 : 240),
+                            ),
+                            const SizedBox(height: 12),
+                            _actions(),
+                          ],
+                        ),
+                      ),
+                    ),
                     Expanded(
-                      child: Text(
-                        'Tipo: ${_type.label}',
-                        style: textTheme.titleMedium,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _saving
-                          ? null
-                          : () {
-                              setState(() {
-                                _typeSelected = false;
-                                _preview = null;
-                                _validationMessage = null;
-                                _saveError = null;
-                                _customizationOpen = false;
-                              });
-                            },
-                      icon: const Icon(Icons.arrow_back),
-                      label: const Text('Trocar tipo'),
-                    ),
-                  ],
-                ),
-                ..._contentFields(),
-                if (_initialContentLoadedAsText) ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'O conteúdo original foi carregado como texto para preservar exatamente os dados do QR Code. Você pode editar antes de salvar uma nova cópia.',
-                  ),
-                ],
-                _field(
-                  controller: _nameController,
-                  label: 'Nome (opcional)',
-                  hint: 'Ex.: Cardápio da loja',
-                ),
-                _field(
-                  controller: _descriptionController,
-                  label: 'Descrição (opcional)',
-                  multiline: true,
-                ),
-                if (_validationMessage case final message?) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    message,
-                    key: const ValueKey('qr-validation-message'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  key: const ValueKey('qr-create-button'),
-                  onPressed: _saving ? null : _createQr,
-                  icon: const Icon(Icons.qr_code),
-                  label: const Text('Criar QR'),
-                ),
-                if (_preview case final preview?) ...[
-                  const SizedBox(height: 24),
-                  LayoutBuilder(
-                    builder: (context, constraints) => Center(
-                      child: Card(
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          key: const ValueKey('qr-expand-preview-button'),
-                          onTap: () => _showExpandedPreview(preview),
-                          child: QrCodePreview(
-                            image: preview,
-                            size: math.min(constraints.maxWidth, 340),
-                            style: _style,
-                            logoBytes: widget.capabilities.customLogo
-                                ? _customLogoBytes
-                                : null,
-                            logoFraction: _logoFraction,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Toque para ampliar',
-                    textAlign: TextAlign.center,
-                    style: textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Escolha um estilo',
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  QrModelPicker(
-                    image: preview,
-                    style: _style,
-                    capabilities: widget.capabilities,
-                    onSelected: _applyModel,
-                  ),
-                  if (_style.frame.hasCallToAction) ...[
-                    const SizedBox(height: 16),
-                    TextField(
-                      key: const ValueKey('qr-frame-phrase'),
-                      controller: _phraseController,
-                      maxLength: 40,
-                      decoration: const InputDecoration(
-                        labelText: 'Frase da moldura',
-                        hintText: 'Ex.: Bem-vindos à nossa casa',
-                      ),
-                      onChanged: (value) => setState(
-                        () => _style = _style.copyWith(callToAction: value),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 20, 24),
+                        child: _form(textTheme),
                       ),
                     ),
                   ],
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const ValueKey('qr-customize-appearance-button'),
-                    onPressed: () => setState(
-                      () => _customizationOpen = !_customizationOpen,
-                    ),
-                    icon: const Icon(Icons.palette_outlined),
-                    label: Text(
-                      _customizationOpen
-                          ? 'Fechar personalização'
-                          : 'Personalizar aparência',
-                    ),
+                ),
+              ),
+            );
+          }
+          // The preview stays in sight while the form scrolls below it, and
+          // shrinks when the keyboard takes part of the screen.
+          final size = math.min((height * .36).clamp(96.0, 300.0), width - 80);
+          final roomy = height >= 560;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (roomy)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 20, 0),
+                  child: _header(textTheme),
+                ),
+              if (height >= 300)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(20, roomy ? 4 : 8, 20, 0),
+                  child: _previewPanel(size),
+                ),
+              // The key keeps the focused field when the rows around it change.
+              Expanded(
+                key: const ValueKey('qr-form'),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _form(textTheme),
+                      if (!roomy) ...[const SizedBox(height: 20), _actions()],
+                    ],
                   ),
-                  if (_customizationOpen) ...[
-                    QrStyleDetails(
-                      style: _style,
-                      capabilities: widget.capabilities,
-                      onChanged: (style) => setState(() => _setStyle(style)),
-                    ),
-                    const SizedBox(height: 8),
-                    _customColors(),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        key: const ValueKey('qr-style-reset'),
-                        onPressed: () =>
-                            setState(() => _setStyle(const QrVisualStyle())),
-                        icon: const Icon(Icons.restart_alt),
-                        label: const Text('Voltar ao estilo padrão'),
+                ),
+              ),
+              if (roomy)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<int>(
-                      key: const ValueKey('qr-png-resolution'),
-                      initialValue: _pngResolution,
-                      decoration: const InputDecoration(
-                        labelText: 'Resolução do PNG',
-                        helperText: 'Define as dimensões do arquivo exportado.',
-                      ),
-                      items: [
-                        for (final resolution
-                            in widget.capabilities.pngResolutions)
-                          DropdownMenuItem(
-                            value: resolution,
-                            child: Text('$resolution × $resolution px'),
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => _pngResolution = value);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    ExpansionTile(
-                      key: const ValueKey('qr-logo-settings'),
-                      tilePadding: EdgeInsets.zero,
-                      title: const Text('Logo central'),
-                      subtitle: Text(
-                        _customLogoBytes == null
-                            ? 'Sem logo'
-                            : 'Logo personalizada',
-                      ),
-                      leading: SizedBox.square(
-                        dimension: 40,
-                        child: _customLogoBytes == null
-                            ? const Icon(Icons.image_not_supported_outlined)
-                            : Image.memory(
-                                _customLogoBytes!,
-                                fit: BoxFit.contain,
-                              ),
-                      ),
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed:
-                                _logoLoading || !widget.capabilities.customLogo
-                                ? null
-                                : _pickCustomLogo,
-                            icon: _logoLoading
-                                ? const SizedBox.square(
-                                    dimension: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.image_outlined),
-                            label: Text(
-                              !widget.capabilities.customLogo
-                                  ? 'Disponível no Premium'
-                                  : _logoLoading
-                                  ? 'Carregando...'
-                                  : 'Escolher logo',
-                            ),
-                          ),
-                        ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: _customLogoBytes == null
-                                ? null
-                                : _restoreDefaultLogo,
-                            icon: const Icon(Icons.delete_outline),
-                            label: const Text('Remover logo'),
-                          ),
-                        ),
-                        if (_customLogoBytes != null)
-                          Row(
-                            children: [
-                              const Text('Tamanho da logo carregada'),
-                              Expanded(
-                                child: Slider(
-                                  value: _logoFraction,
-                                  min: 0.08,
-                                  max: 0.14,
-                                  divisions: 6,
-                                  label: '${(_logoFraction * 100).round()}%',
-                                  onChanged: (value) =>
-                                      setState(() => _logoFraction = value),
-                                ),
-                              ),
-                            ],
-                          ),
-                        const Align(
-                          alignment: Alignment.centerLeft,
-                          child: Padding(
-                            padding: EdgeInsets.only(bottom: 12),
-                            child: Text(
-                              'PNG, JPEG ou WebP · até 1 MB · salvo neste dispositivo',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    key: const ValueKey('qr-save-button'),
-                    onPressed: _saving ? null : _save,
-                    icon: _saving
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.save_outlined),
-                    label: Text(
-                      _saving ? 'Salvando...' : 'Salvar na biblioteca',
-                    ),
                   ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const ValueKey('qr-download-png-button'),
-                    onPressed: _saving || _downloading ? null : _downloadPng,
-                    icon: _downloading
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.download_outlined),
-                    label: Text(
-                      _downloading ? 'Preparando PNG...' : 'Baixar PNG',
-                    ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+                    child: _actions(),
                   ),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const ValueKey('qr-download-pdf-button'),
-                    onPressed: _saving || _downloading ? null : _downloadPdf,
-                    icon: const Icon(Icons.picture_as_pdf_outlined),
-                    label: const Text('Exportar PDF A4'),
-                  ),
-                ],
-                if (_downloadError case final message?) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    message,
-                    key: const ValueKey('qr-download-error'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
-                if (_saveError case final message?) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _header(TextTheme textTheme) => Row(
+    children: [
+      IconButton(
+        key: const ValueKey('qr-change-type'),
+        tooltip: 'Trocar tipo',
+        onPressed: _saving
+            ? null
+            : () => setState(() {
+                _typeSelected = false;
+                _validationMessage = null;
+                _customizationOpen = false;
+              }),
+        icon: const Icon(Icons.arrow_back),
+      ),
+      const SizedBox(width: 4),
+      ContentTypeBadge(look: ContentTypeLook.of(_type.name), size: 34),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Text(
+          _type.label,
+          overflow: TextOverflow.ellipsis,
+          style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
         ),
       ),
+    ],
+  );
+
+  Widget _previewPanel(double size) {
+    final look = ContentTypeLook.of(_type.name);
+    final colors = Theme.of(context).colorScheme;
+    final preview = _preview;
+    final isLink = const {
+      QrContentType.url,
+      QrContentType.image,
+      QrContentType.pdf,
+    }.contains(_type);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+      decoration: BoxDecoration(
+        color: look.tint(context),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        children: [
+          SaveCelebration(
+            count: _savedCount,
+            child: Material(
+              color: _style.background,
+              elevation: 3,
+              shadowColor: Colors.black38,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: preview == null
+                  ? Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Opacity(
+                          opacity: .28,
+                          child: QrStyleThumbnail(style: _style, size: size),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surface,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            'Exemplo',
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                        ),
+                      ],
+                    )
+                  : InkWell(
+                      key: const ValueKey('qr-expand-preview-button'),
+                      onTap: () => _showExpandedPreview(preview),
+                      child: QrCodePreview(
+                        image: preview,
+                        size: size,
+                        style: _style,
+                        logoBytes: widget.capabilities.customLogo
+                            ? _customLogoBytes
+                            : null,
+                        logoFraction: _logoFraction,
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            preview == null
+                ? 'Preencha e veja o seu QR Code aqui'
+                : isLink
+                ? _encodedValue
+                : 'Toque para ampliar',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String text) => Padding(
+    padding: const EdgeInsets.only(top: 24, bottom: 8),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.titleMedium
+          ?.copyWith(fontWeight: FontWeight.w700),
+    ),
+  );
+
+  Widget _form(TextTheme textTheme) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ..._contentFields(),
+      if (_validationMessage case final message?) ...[
+        const SizedBox(height: 8),
+        Semantics(
+          key: _validationKey,
+          liveRegion: true,
+          child: Text(
+            message,
+            key: const ValueKey('qr-validation-message'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+      ],
+      if (_initialContentLoadedAsText) ...[
+        const SizedBox(height: 8),
+        const Text(
+          'O conteúdo original foi carregado como texto para preservar exatamente os dados do QR Code. Você pode editar antes de salvar uma nova cópia.',
+        ),
+      ],
+      _sectionTitle('Escolha um estilo'),
+      QrModelPicker(
+        style: _style,
+        capabilities: widget.capabilities,
+        onSelected: _applyModel,
+      ),
+      if (_style.frame.hasCallToAction) ...[
+        const SizedBox(height: 16),
+        TextField(
+          key: const ValueKey('qr-frame-phrase'),
+          controller: _phraseController,
+          maxLength: 40,
+          decoration: const InputDecoration(
+            labelText: 'Frase da moldura',
+            hintText: 'Ex.: Bem-vindos à nossa casa',
+          ),
+          onChanged: (value) =>
+              setState(() => _style = _style.copyWith(callToAction: value)),
+        ),
+      ],
+      const SizedBox(height: 12),
+      OutlinedButton.icon(
+        key: const ValueKey('qr-customize-appearance-button'),
+        onPressed: () =>
+            setState(() => _customizationOpen = !_customizationOpen),
+        icon: const Icon(Icons.palette_outlined),
+        label: Text(
+          _customizationOpen
+              ? 'Fechar personalização'
+              : 'Personalizar aparência',
+        ),
+      ),
+      if (_customizationOpen) ...[
+        QrStyleDetails(
+          style: _style,
+          capabilities: widget.capabilities,
+          onChanged: (style) => setState(() => _setStyle(style)),
+        ),
+        const SizedBox(height: 8),
+        _customColors(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('qr-style-reset'),
+            onPressed: () => setState(() => _setStyle(const QrVisualStyle())),
+            icon: const Icon(Icons.restart_alt),
+            label: const Text('Voltar ao estilo padrão'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<int>(
+          key: const ValueKey('qr-png-resolution'),
+          initialValue: _pngResolution,
+          decoration: const InputDecoration(
+            labelText: 'Resolução do PNG',
+            helperText: 'Define as dimensões do arquivo exportado.',
+          ),
+          items: [
+            for (final resolution in widget.capabilities.pngResolutions)
+              DropdownMenuItem(
+                value: resolution,
+                child: Text('$resolution × $resolution px'),
+              ),
+          ],
+          onChanged: (value) {
+            if (value != null) {
+              setState(() => _pngResolution = value);
+            }
+          },
+        ),
+        const SizedBox(height: 8),
+        ExpansionTile(
+          key: const ValueKey('qr-logo-settings'),
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Logo central'),
+          subtitle: Text(
+            _customLogoBytes == null ? 'Sem logo' : 'Logo personalizada',
+          ),
+          leading: SizedBox.square(
+            dimension: 40,
+            child: _customLogoBytes == null
+                ? const Icon(Icons.image_not_supported_outlined)
+                : Image.memory(_customLogoBytes!, fit: BoxFit.contain),
+          ),
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _logoLoading || !widget.capabilities.customLogo
+                    ? null
+                    : _pickCustomLogo,
+                icon: _logoLoading
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.image_outlined),
+                label: Text(
+                  !widget.capabilities.customLogo
+                      ? 'Disponível no Premium'
+                      : _logoLoading
+                      ? 'Carregando...'
+                      : 'Escolher logo',
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _customLogoBytes == null
+                    ? null
+                    : _restoreDefaultLogo,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Remover logo'),
+              ),
+            ),
+            if (_customLogoBytes != null)
+              Row(
+                children: [
+                  const Text('Tamanho da logo carregada'),
+                  Expanded(
+                    child: Slider(
+                      value: _logoFraction,
+                      min: 0.08,
+                      max: 0.14,
+                      divisions: 6,
+                      label: '${(_logoFraction * 100).round()}%',
+                      onChanged: (value) =>
+                          setState(() => _logoFraction = value),
+                    ),
+                  ),
+                ],
+              ),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'PNG, JPEG ou WebP · até 1 MB · salvo neste dispositivo',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+      _sectionTitle('Para achar depois'),
+      _field(
+        controller: _nameController,
+        label: 'Nome (opcional)',
+        hint: 'Ex.: Cardápio da loja',
+      ),
+      _field(
+        controller: _descriptionController,
+        label: 'Descrição (opcional)',
+        multiline: true,
+      ),
+    ],
+  );
+
+  Widget _actions() {
+    Widget spinner() => const SizedBox.square(
+      dimension: 18,
+      child: CircularProgressIndicator(strokeWidth: 2),
+    );
+    final busy = _saving || _downloading;
+    final compact = OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_downloadError case final message?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              message,
+              key: const ValueKey('qr-download-error'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        if (_saveError case final message?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('qr-save-button'),
+                onPressed: _saving ? null : _save,
+                icon: _saving
+                    ? spinner()
+                    : const Icon(Icons.bookmark_add_outlined),
+                label: Text(_saving ? 'Salvando...' : 'Salvar'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'Baixar PNG',
+              child: OutlinedButton.icon(
+                key: const ValueKey('qr-download-png-button'),
+                style: compact,
+                onPressed: busy ? null : _downloadPng,
+                icon: _downloading
+                    ? spinner()
+                    : const Icon(Icons.download_outlined),
+                label: const Text('PNG'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'Exportar PDF A4',
+              child: OutlinedButton.icon(
+                key: const ValueKey('qr-download-pdf-button'),
+                style: compact,
+                onPressed: busy ? null : _downloadPdf,
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('PDF'),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

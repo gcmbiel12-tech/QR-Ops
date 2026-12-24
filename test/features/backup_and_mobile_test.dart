@@ -212,22 +212,31 @@ void main() {
       QrLibraryPage(repository: repository, refreshToken: 0),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const ValueKey('qr-library-filter')), findsNothing);
-    final visible = tester
-        .widgetList(find.byType(ListTile))
-        .where((tile) => tester.getRect(find.byWidget(tile)).bottom <= 667);
-    expect(visible.length, greaterThanOrEqualTo(3));
+    final cards = find.byWidgetPredicate((widget) {
+      final key = widget.key;
+      return key is ValueKey<String> &&
+          key.value.startsWith('qr-library-card-');
+    });
+    // Two rows in sight: the first whole and part of the second.
+    final visible = cards.evaluate().where(
+      (card) => tester.getRect(find.byWidget(card.widget)).top < 560,
+    );
+    expect(visible.length, greaterThanOrEqualTo(4));
+
+    await tester.tap(find.byKey(const ValueKey('qr-library-type-wifi')));
+    await tester.pumpAndSettle();
+    expect(cards, findsOneWidget);
+    expect(find.text('Loja'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('qr-library-toggle-view')));
+    await tester.pumpAndSettle();
+    expect(cards, findsNothing);
+    expect(find.byType(ListTile), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('qr-library-toggle-filters')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('qr-library-filter')));
+    await tester.tap(find.byKey(const ValueKey('qr-library-favorites-filter')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Wi-Fi').last);
-    await tester.pumpAndSettle();
-    expect(find.byType(ListTile), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('qr-library-toggle-filters')));
-    await tester.pumpAndSettle();
-    expect(find.text('Loja'), findsOneWidget);
     expect(find.text('1'), findsOneWidget, reason: 'active filter badge');
     expect(tester.takeException(), isNull);
   });

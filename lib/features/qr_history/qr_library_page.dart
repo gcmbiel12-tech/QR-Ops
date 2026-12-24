@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr/qr.dart' show QrImage;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
@@ -14,6 +15,7 @@ import '../qr_create/qr_png_exporter.dart';
 import '../qr_create/qr_create_page.dart';
 import '../qr_create/qr_style_editor.dart';
 import '../qr_create/qr_visual_config.dart';
+import '../shared/content_type_look.dart';
 import '../shared/text_controllers_scope.dart';
 
 /// Saved QR Codes are records explicitly created by the user; scanned items
@@ -47,10 +49,14 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
   String _exportSize = 'Médio';
   final Set<String> _selectedIds = {};
 
+  static const _viewKey = 'qr_ops_library_as_list';
+  bool _asList = false;
+
   @override
   void initState() {
     super.initState();
     _records = _load();
+    _loadView();
   }
 
   @override
@@ -71,6 +77,30 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
         .where((record) => record.operation == QrRecordOperation.create)
         .toList(growable: false);
   }
+
+  Future<void> _loadView() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final asList = preferences.getBool(_viewKey) ?? false;
+      if (mounted && asList != _asList) setState(() => _asList = asList);
+    } on Object {
+      // The gallery is shown when the choice cannot be read.
+    }
+  }
+
+  Future<void> _toggleView() async {
+    setState(() => _asList = !_asList);
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(_viewKey, _asList);
+    } on Object {
+      // The choice still holds until the app closes.
+    }
+  }
+
+  void _toggleSelected(QrRecord record) => setState(() {
+    if (!_selectedIds.remove(record.id)) _selectedIds.add(record.id);
+  });
 
   void _reload() => setState(() {
     _records = _load();
@@ -335,15 +365,18 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
   void _recreate(QrRecord record) {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => QrCreatePage(
-          service: QrCreationService(widget.repository),
-          onRecordCreated: _reload,
-          capabilities: widget.capabilities,
-          initialContent: record.content,
-          initialContentType: record.contentType,
-          initialName: record.name,
-          initialDescription: record.description,
-          initialStyle: QrVisualStyle.decode(record.visualStyle),
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Recriar QR Code')),
+          body: QrCreatePage(
+            service: QrCreationService(widget.repository),
+            onRecordCreated: _reload,
+            capabilities: widget.capabilities,
+            initialContent: record.content,
+            initialContentType: record.contentType,
+            initialName: record.name,
+            initialDescription: record.description,
+            initialStyle: QrVisualStyle.decode(record.visualStyle),
+          ),
         ),
       ),
     );
@@ -529,23 +562,14 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
     );
   }
 
-  static const _typeLabels = {
-    'text': 'Texto',
-    'url': 'Link',
-    'whatsapp': 'WhatsApp',
-    'wifi': 'Wi-Fi',
-    'phone': 'Telefone',
-    'email': 'E-mail',
-    'sms': 'SMS',
-    'image': 'Imagem',
-    'pdf': 'PDF',
-    'vcard': 'Contato',
-  };
-
   final _thumbnailImages = <String, QrImage?>{};
 
   /// The code as it was designed; blank if its content no longer fits in one.
-  Widget _thumbnail(QrRecord record) {
+  Widget _thumbnail(
+    QrRecord record, {
+    required double size,
+    required double radius,
+  }) {
     final image = _thumbnailImages.putIfAbsent(record.content, () {
       try {
         return QrCreationService(widget.repository).encode(record.content);
@@ -554,14 +578,282 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
       }
     });
     return image == null
-        ? const SizedBox.square(dimension: 52)
+        ? SizedBox.square(dimension: size)
         : QrStyleThumbnail(
             style: QrVisualStyle.decode(record.visualStyle),
             image: image,
-            size: 52,
-            radius: 8,
+            size: size,
+            radius: radius,
           );
   }
+
+  Widget _favoriteButton(QrRecord record) => IconButton(
+    key: ValueKey('qr-library-favorite-${record.id}'),
+    tooltip: record.isFavorite
+        ? 'Remover dos favoritos'
+        : 'Adicionar aos favoritos',
+    onPressed: () => _toggleFavorite(record),
+    icon: Icon(
+      record.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+      color: record.isFavorite ? const Color(0xFFE09B00) : null,
+    ),
+  );
+
+  Widget _actionsMenu(QrRecord record) => PopupMenuButton<VoidCallback>(
+    tooltip: 'Ações do QR Code',
+    onSelected: (action) => action(),
+    itemBuilder: (_) => [
+      for (final (label, action) in [
+        ('Ver detalhes', () => _details(record)),
+        (
+          _selectedIds.contains(record.id) ? 'Desmarcar' : 'Selecionar',
+          () => _toggleSelected(record),
+        ),
+        ('Duplicar QR Code', () => _duplicate(record)),
+        ('Recriar / editar conteúdo', () => _recreate(record)),
+        ('Editar nome e descrição', () => _editMetadata(record)),
+        ('Copiar conteúdo', () => _copy(record)),
+        ('Exportar PNG', () => _exportPng(record)),
+        ('Excluir', () => _delete(record)),
+      ])
+        PopupMenuItem(value: action, child: Text(label)),
+    ],
+  );
+
+  String _title(QrRecord record) => record.name.trim().isEmpty
+      ? maskQrContentForDisplay(record.content)
+      : record.name;
+
+  Widget _typeChips(Set<String> types, String selected) => QrSideScroller(
+    child: Row(
+      children: [
+        for (final type in [
+          'all',
+          ...ContentTypeLook.types.where(types.contains),
+        ])
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Builder(
+              builder: (context) {
+                final look = type == 'all' ? null : ContentTypeLook.of(type);
+                return ChoiceChip(
+                  key: ValueKey('qr-library-type-$type'),
+                  avatar: look == null
+                      ? null
+                      : Icon(look.icon, size: 18, color: look.color(context)),
+                  label: Text(look?.label ?? 'Todos'),
+                  showCheckmark: false,
+                  selectedColor: look?.tint(context),
+                  side: selected == type && look != null
+                      ? BorderSide(color: look.color(context), width: 1.5)
+                      : null,
+                  selected: selected == type,
+                  onSelected: (_) => setState(() => _type = type),
+                );
+              },
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _galleryCard(QrRecord record, {required bool selecting}) {
+    final theme = Theme.of(context);
+    final selected = _selectedIds.contains(record.id);
+    final look = ContentTypeLook.of(record.contentType);
+    // The start of an address says nothing in such a small space.
+    final title = _title(record)
+        .replaceFirst(RegExp(r'^https?://(www\.)?', caseSensitive: false), '');
+    return Card(
+      key: ValueKey('qr-library-card-${record.id}'),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: selected
+            ? BorderSide(color: theme.colorScheme.primary, width: 2.5)
+            : BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: InkWell(
+        onTap: () => selecting ? _toggleSelected(record) : _details(record),
+        onLongPress: () => _toggleSelected(record),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 1,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => _thumbnail(
+                        record,
+                        size: constraints.maxWidth,
+                        radius: 0,
+                      ),
+                    ),
+                  ),
+                  if (selecting)
+                    Positioned(
+                      left: 4,
+                      top: 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surface,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Checkbox(
+                          key: ValueKey('qr-library-select-${record.id}'),
+                          shape: const CircleBorder(),
+                          value: selected,
+                          onChanged: (_) => _toggleSelected(record),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Container(
+                color: look.tint(context),
+                padding: const EdgeInsets.only(left: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Icon(
+                                look.icon,
+                                size: 14,
+                                color: look.color(context),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  record.category.trim().isEmpty
+                                      ? look.label
+                                      : record.category,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: look.color(context),
+                                  ),
+                                ),
+                              ),
+                              if (record.isFavorite) ...[
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.star_rounded,
+                                  size: 15,
+                                  color: Color(0xFFE09B00),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    _actionsMenu(record),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _gallery(List<QrRecord> records, {required bool selecting}) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 12.0;
+          final columns = (constraints.maxWidth / 210).round().clamp(2, 5);
+          final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+          return GridView.builder(
+            padding: const EdgeInsets.only(bottom: 12),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: gap,
+              mainAxisSpacing: gap,
+              mainAxisExtent:
+                  width + MediaQuery.textScalerOf(context).scale(58),
+            ),
+            itemCount: records.length,
+            itemBuilder: (_, index) =>
+                _galleryCard(records[index], selecting: selecting),
+          );
+        },
+      );
+
+  Widget _listTile(QrRecord record) => Card(
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+      horizontalTitleGap: 10,
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Checkbox(
+            visualDensity: VisualDensity.compact,
+            key: ValueKey('qr-library-select-${record.id}'),
+            value: _selectedIds.contains(record.id),
+            onChanged: (_) => _toggleSelected(record),
+          ),
+          _thumbnail(record, size: 52, radius: 8),
+        ],
+      ),
+      title: Text(_title(record), maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: ContentTypeLook.of(record.contentType).label,
+                  style: TextStyle(
+                    color: ContentTypeLook.of(record.contentType)
+                        .color(context),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                TextSpan(text: ' • ${_date(record.createdAt)}'),
+              ],
+            ),
+          ),
+          if (record.category.trim().isNotEmpty)
+            Chip(
+              key: ValueKey('qr-library-category-${record.id}'),
+              visualDensity: VisualDensity.compact,
+              label: Text(record.category),
+            ),
+          if (record.description.trim().isNotEmpty)
+            Text(
+              record.description,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+        ],
+      ),
+      onTap: () => _details(record),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [_favoriteButton(record), _actionsMenu(record)],
+      ),
+    ),
+  );
 
   Widget _exportMenu(List<QrRecord> records, {required bool selectedOnly}) {
     final label = selectedOnly ? 'Exportar selecionados' : 'Exportar';
@@ -640,7 +932,6 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
     final compact = screen.height < 700 || screen.width < 600;
     final showFilters = _filtersOpen ?? screen.width >= 600;
     final activeFilters = [
-      _type != 'all',
       _favoritesOnly,
       _category != 'all',
     ].where((active) => active).length;
@@ -661,6 +952,16 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                         style: compact
                             ? Theme.of(context).textTheme.titleLarge
                             : Theme.of(context).textTheme.headlineMedium,
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('qr-library-toggle-view'),
+                      tooltip: _asList ? 'Ver em galeria' : 'Ver em lista',
+                      onPressed: _toggleView,
+                      icon: Icon(
+                        _asList
+                            ? Icons.grid_view_rounded
+                            : Icons.view_list_rounded,
                       ),
                     ),
                     IconButton(
@@ -711,30 +1012,15 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                   SizedBox(height: 8),
                   Row(
                     children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          key: const ValueKey('qr-library-filter'),
-                          initialValue: _type,
-                          decoration: InputDecoration(
-                            labelText: 'Tipo',
-                            border: const OutlineInputBorder(),
-                            isDense: compact,
-                          ),
-                          isExpanded: true,
-                          items: [
-                            const DropdownMenuItem(
-                              value: 'all',
-                              child: Text('Todos os tipos'),
-                            ),
-                            for (final MapEntry(:key, :value)
-                                in _typeLabels.entries)
-                              DropdownMenuItem(value: key, child: Text(value)),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => _type = value ?? 'all'),
-                        ),
+                      FilterChip(
+                        key: const ValueKey('qr-library-favorites-filter'),
+                        avatar: const Icon(Icons.star_rounded, size: 18),
+                        label: const Text('Somente favoritos'),
+                        selected: _favoritesOnly,
+                        onSelected: (value) =>
+                            setState(() => _favoritesOnly = value),
                       ),
-                      const SizedBox(width: 8),
+                      const Spacer(),
                       IconButton(
                         tooltip: _oldestFirst
                             ? 'Mais recentes primeiro'
@@ -749,19 +1035,7 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                       ),
                     ],
                   ),
-                  SizedBox(height: compact ? 2 : 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FilterChip(
-                      key: const ValueKey('qr-library-favorites-filter'),
-                      avatar: const Icon(Icons.star_rounded, size: 18),
-                      label: const Text('Somente favoritos'),
-                      visualDensity: compact ? VisualDensity.compact : null,
-                      selected: _favoritesOnly,
-                      onSelected: (value) =>
-                          setState(() => _favoritesOnly = value),
-                    ),
-                  ),
+                  const SizedBox(height: 8),
                 ],
                 SizedBox(height: compact ? 4 : 12),
                 Expanded(
@@ -800,6 +1074,10 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                       final selectedCategory = categories.contains(_category)
                           ? _category
                           : 'all';
+                      final types = {
+                        for (final record in all) record.contentType,
+                      };
+                      final type = types.contains(_type) ? _type : 'all';
                       final filtered = all.where((record) {
                         final matchesQuery =
                             _query.isEmpty ||
@@ -810,7 +1088,7 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                             record.contentType.toLowerCase().contains(_query) ||
                             record.id.toLowerCase().contains(_query);
                         return matchesQuery &&
-                            (_type == 'all' || record.contentType == _type) &&
+                            (type == 'all' || record.contentType == type) &&
                             (!_favoritesOnly || record.isFavorite) &&
                             (selectedCategory == 'all' ||
                                 record.category == selectedCategory);
@@ -819,13 +1097,37 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                         return Column(
                           children: [
                             if (showFilters) _categoryFilter(categories),
+                            if (types.length > 1) ...[
+                              const SizedBox(height: 8),
+                              _typeChips(types, type),
+                            ],
                             const SizedBox(height: 12),
                             Expanded(
                               child: Center(
-                                child: Text(
-                                  all.isEmpty
-                                      ? 'Sua biblioteca está vazia. Crie e salve um QR Code.'
-                                      : 'Nenhum QR Code corresponde aos filtros.',
+                                child: SingleChildScrollView(
+                                  child: Column(
+                                    children: [
+                                      if (all.isEmpty) ...[
+                                        Transform.rotate(
+                                          angle: -.06,
+                                          child: QrStyleThumbnail(
+                                            style: QrVisualLibrary.model(
+                                              'home-photo',
+                                            ).style,
+                                            size: 150,
+                                            radius: 20,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 24),
+                                      ],
+                                      Text(
+                                        all.isEmpty
+                                            ? 'Sua biblioteca está vazia. Crie e salve um QR Code.'
+                                            : 'Nenhum QR Code corresponde aos filtros.',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -844,6 +1146,11 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                         children: [
                           if (showFilters) _categoryFilter(categories),
                           const SizedBox(height: 4),
+                          if (types.length > 1)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: _typeChips(types, type),
+                            ),
                           Wrap(
                             spacing: 8,
                             runSpacing: 0,
@@ -854,7 +1161,7 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                                     ? (filtered.length == 1
                                           ? '1 item'
                                           : '${filtered.length} itens')
-                                    : '$selectedCount selecionados de ${filtered.length}',
+                                    : '$selectedCount ${selectedCount == 1 ? 'selecionado' : 'selecionados'} de ${filtered.length}',
                               ),
                               TextButton(
                                 key: const ValueKey(
@@ -895,166 +1202,18 @@ class _QrLibraryPageState extends State<QrLibraryPage> {
                           ),
                           const SizedBox(height: 2),
                           Expanded(
-                            child: ListView.separated(
-                              itemCount: filtered.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 6),
-                              itemBuilder: (context, index) {
-                                final record = filtered[index];
-                                return Card(
-                                  child: ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                    ),
-                                    horizontalTitleGap: 10,
-                                    leading: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Checkbox(
-                                          visualDensity: VisualDensity.compact,
-                                          key: ValueKey(
-                                            'qr-library-select-${record.id}',
-                                          ),
-                                          value: _selectedIds.contains(
-                                            record.id,
-                                          ),
-                                          onChanged: (value) => setState(() {
-                                            if (value ?? false) {
-                                              _selectedIds.add(record.id);
-                                            } else {
-                                              _selectedIds.remove(record.id);
-                                            }
-                                          }),
-                                        ),
-                                        _thumbnail(record),
-                                      ],
-                                    ),
-                                    title: Text(
-                                      record.name.trim().isEmpty
-                                          ? maskQrContentForDisplay(
-                                              record.content,
-                                            )
-                                          : record.name,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    subtitle: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${_typeLabels[record.contentType] ?? record.contentType} • ${_date(record.createdAt)}',
-                                        ),
-                                        if (record.category.trim().isNotEmpty)
-                                          Chip(
-                                            key: ValueKey(
-                                              'qr-library-category-${record.id}',
-                                            ),
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            label: Text(record.category),
-                                          ),
-                                        if (record.description
-                                            .trim()
-                                            .isNotEmpty)
-                                          Text(
-                                            record.description,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                      ],
-                                    ),
-                                    onTap: () => _details(record),
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        IconButton(
-                                          key: ValueKey(
-                                            'qr-library-favorite-${record.id}',
-                                          ),
-                                          tooltip: record.isFavorite
-                                              ? 'Remover dos favoritos'
-                                              : 'Adicionar aos favoritos',
-                                          onPressed: () =>
-                                              _toggleFavorite(record),
-                                          icon: Icon(
-                                            record.isFavorite
-                                                ? Icons.star_rounded
-                                                : Icons.star_outline_rounded,
-                                            color: record.isFavorite
-                                                ? Theme.of(context)
-                                                      .colorScheme
-                                                      .tertiary
-                                                : null,
-                                          ),
-                                        ),
-                                        PopupMenuButton<String>(
-                                          tooltip: 'Ações do QR Code',
-                                          onSelected: (action) {
-                                            if (action == 'copy') {
-                                              _copy(record);
-                                            }
-                                            if (action == 'details') {
-                                              _details(record);
-                                            }
-                                            if (action == 'duplicate') {
-                                              _duplicate(record);
-                                            }
-                                            if (action == 'recreate') {
-                                              _recreate(record);
-                                            }
-                                            if (action == 'edit') {
-                                              _editMetadata(record);
-                                            }
-                                            if (action == 'export') {
-                                              _exportPng(record);
-                                            }
-                                            if (action == 'delete') {
-                                              _delete(record);
-                                            }
-                                          },
-                                          itemBuilder: (_) => const [
-                                            PopupMenuItem(
-                                              value: 'details',
-                                              child: Text('Ver detalhes'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'duplicate',
-                                              child: Text('Duplicar QR Code'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'recreate',
-                                              child: Text(
-                                                'Recriar / editar conteúdo',
-                                              ),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'edit',
-                                              child: Text(
-                                                'Editar nome e descrição',
-                                              ),
-                                            ),
-
-                                            PopupMenuItem(
-                                              value: 'copy',
-                                              child: Text('Copiar conteúdo'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'export',
-                                              child: Text('Exportar PNG'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'delete',
-                                              child: Text('Excluir'),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
+                            child: _asList
+                                ? ListView.separated(
+                                    itemCount: filtered.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(height: 6),
+                                    itemBuilder: (_, index) =>
+                                        _listTile(filtered[index]),
+                                  )
+                                : _gallery(
+                                    filtered,
+                                    selecting: selectedCount > 0,
                                   ),
-                                );
-                              },
-                            ),
                           ),
                         ],
                       );

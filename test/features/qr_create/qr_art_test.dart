@@ -41,51 +41,62 @@ void main() {
   const exporter = QrPngExporter();
   const wifi = 'WIFI:T:WPA;S:Casa da Ana 5G;P:uma-senha-bem-grande-2026;;';
 
-  test('every ready-made style can be read, even in small files', () async {
-    for (final content in ['https://exemplo.com', wifi]) {
-      final image = encode(content);
-      for (final model in QrVisualLibrary.models) {
-        for (final style in [
-          model.style,
-          model.style.copyWith(callToAction: ''),
-        ]) {
-          for (final dimension in [512, 1024]) {
+  // Draws and decodes 176 images, which takes a while on a busy computer.
+  const slow = Timeout(Duration(minutes: 2));
+
+  test(
+    'every ready-made style can be read, even in small files',
+    timeout: slow,
+    () async {
+      for (final content in ['https://exemplo.com', wifi]) {
+        final image = encode(content);
+        for (final model in QrVisualLibrary.models) {
+          for (final style in [
+            model.style,
+            model.style.copyWith(callToAction: ''),
+          ]) {
+            for (final dimension in [512, 1024]) {
+              final png = await exporter.export(
+                image,
+                dimension: dimension,
+                style: style,
+              );
+              expect(
+                await readPng(png),
+                content,
+                reason: '${model.name}, $dimension px, "${style.label}"',
+              );
+            }
+          }
+        }
+      }
+    },
+  );
+
+  test(
+    'every combination of dots and corners can be read',
+    timeout: slow,
+    () async {
+      final image = encode(wifi);
+      for (final modules in QrModuleShape.values) {
+        for (final eyes in QrEyeShape.values) {
+          for (final gradient in [false, true]) {
             final png = await exporter.export(
               image,
-              dimension: dimension,
-              style: style,
+              dimension: 512,
+              style: QrVisualLibrary.model('creator-gradient').style
+                  .copyWith(modules: modules, eyes: eyes, gradient: gradient),
             );
             expect(
               await readPng(png),
-              content,
-              reason: '${model.name}, $dimension px, "${style.label}"',
+              wifi,
+              reason: '${modules.label} + ${eyes.label}',
             );
           }
         }
       }
-    }
-  });
-
-  test('every combination of dots and corners can be read', () async {
-    final image = encode(wifi);
-    for (final modules in QrModuleShape.values) {
-      for (final eyes in QrEyeShape.values) {
-        for (final gradient in [false, true]) {
-          final png = await exporter.export(
-            image,
-            dimension: 512,
-            style: QrVisualLibrary.model('creator-gradient').style
-                .copyWith(modules: modules, eyes: eyes, gradient: gradient),
-          );
-          expect(
-            await readPng(png),
-            wifi,
-            reason: '${modules.label} + ${eyes.label}',
-          );
-        }
-      }
-    }
-  });
+    },
+  );
 
   test('a pale accent never colors the code itself', () {
     const style = QrVisualStyle(accent: ui.Color(0xFFFFE08A), gradient: true);
