@@ -2,6 +2,9 @@
   const tesseractUrl = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
   let loadPromise;
 
+  // The app recognizes this code and asks the user to connect.
+  const offlineError = () => new Error('sem-internet');
+
   function loadTesseract() {
     if (window.Tesseract) return Promise.resolve(window.Tesseract);
     if (!loadPromise) {
@@ -10,11 +13,26 @@
         script.src = tesseractUrl;
         script.async = true;
         script.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error('Biblioteca OCR indisponível.'));
-        script.onerror = () => reject(new Error('Não foi possível carregar a biblioteca OCR.'));
+        script.onerror = () => {
+          loadPromise = null;
+          reject(offlineError());
+        };
         document.head.appendChild(script);
       });
     }
     return loadPromise;
+  }
+
+  // The language data stays on the device after the first use.
+  const ocrReadyKey = 'qr_ops_ocr_ready';
+  async function createOcrWorker() {
+    if (!navigator.onLine && !localStorage.getItem(ocrReadyKey)) {
+      throw offlineError();
+    }
+    const tesseract = await loadTesseract();
+    const worker = await tesseract.createWorker('por');
+    localStorage.setItem(ocrReadyKey, '1');
+    return worker;
   }
 
   function loadImageForOcr(imageDataUrl) {
@@ -262,13 +280,12 @@
   }
 
   window.qrOpsRecognizeImage = async function (imageDataUrl) {
-    const tesseract = await loadTesseract();
     const image = await loadImageForOcr(imageDataUrl);
     window.qrOpsOcrWarnings = [];
     let worker;
 
     try {
-      worker = await tesseract.createWorker('por');
+      worker = await createOcrWorker();
       return await recognizeBestVariant(worker, image);
     } finally {
       if (worker) await worker.terminate();
@@ -286,7 +303,7 @@
         return pdfjs;
       }).catch(() => {
         pdfJsPromise = null;
-        throw new Error('Não foi possível carregar a biblioteca de PDF.');
+        throw offlineError();
       });
     }
     return pdfJsPromise;
@@ -310,8 +327,7 @@
         let text = embeddedText;
         if (!text) {
           if (!worker) {
-            const tesseract = await loadTesseract();
-            worker = await tesseract.createWorker('por');
+            worker = await createOcrWorker();
           }
           const viewport = page.getViewport({ scale: 2 });
           const canvas = document.createElement('canvas');
@@ -345,7 +361,10 @@
         script.src = jsQrUrl;
         script.async = true;
         script.onload = () => window.jsQR ? resolve(window.jsQR) : reject(new Error('Biblioteca de leitura de QR indisponível.'));
-        script.onerror = () => reject(new Error('Não foi possível carregar a biblioteca de leitura de QR.'));
+        script.onerror = () => {
+          jsQrPromise = null;
+          reject(offlineError());
+        };
         document.head.appendChild(script);
       });
     }

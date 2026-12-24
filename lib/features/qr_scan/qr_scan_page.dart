@@ -20,6 +20,7 @@ import '../../domain/qr_content_interpreter.dart';
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
 import '../shared/save_user_file.dart';
+import '../shared/offline_error.dart';
 
 @immutable
 class QrScanResult {
@@ -445,7 +446,11 @@ class _QrScanPageState extends State<QrScanPage> {
       if (!mounted) return;
       setState(() {
         _isStarting = false;
-        _errorMessage = error is UnsupportedError ? error.message : 'Não foi possível ler o PDF. Use um arquivo não protegido por senha, com até 100 páginas e 100 MB.';
+        _errorMessage = error is UnsupportedError
+            ? error.message
+            : isOfflineError(error)
+            ? 'Conecte-se à internet para ler o seu primeiro PDF. Depois funciona sem conexão.'
+            : 'Não foi possível ler o PDF. Use um arquivo não protegido por senha, com até 100 páginas e 100 MB.';
       });
     }
   }

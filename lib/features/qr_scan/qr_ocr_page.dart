@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../domain/qr_record.dart';
 import '../../domain/qr_record_repository.dart';
+import '../shared/offline_error.dart';
 import 'ocr_engine.dart';
 import 'ocr_pdf_engine.dart';
 import 'ocr_text_formatter.dart';
@@ -204,10 +205,12 @@ class _QrOcrPageState extends State<QrOcrPage> {
           () => _message = 'O OCR não está disponível nesta plataforma.',
         );
       }
-    } on Object {
+    } on Object catch (error) {
       if (mounted) {
         setState(
-          () => _message = 'O reconhecimento falhou. Tente outra imagem ou uma nova captura.',
+          () => _message = isOfflineError(error)
+              ? 'Para reconhecer texto pela primeira vez, conecte-se à internet. Depois funciona sem conexão.'
+              : 'O reconhecimento falhou. Tente outra imagem ou uma nova captura.',
         );
       }
     } finally {
