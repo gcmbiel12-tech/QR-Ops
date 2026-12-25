@@ -8,6 +8,12 @@
     "description": "Crie QR Codes e consulte seu histórico local no QR Ops.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
+    "related_applications": [
+        {
+            "platform": "webapp",
+            "url": "https://qrops-six.vercel.app/manifest.json"
+        }
+    ],
     "icons": [
         {
             "src": "icons/Icon-192.png",
